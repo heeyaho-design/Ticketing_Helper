@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "티켓팅 도우미",
+  "version": "0.1.0",
+  "description": "티켓팅 일정과 시간을 확인하는 도구",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "storage",
+    "webRequest"
+  ],
+  "host_permissions": [
+    "https://hourora.app/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "티켓팅 도우미 열기"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

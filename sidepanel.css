@@ -1,0 +1,342 @@
+:root {
+  color-scheme: light;
+  font-family: "Malgun Gothic", "맑은 고딕", sans-serif;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-width: 280px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+.panel {
+  padding: 28px 20px;
+}
+
+.panel__header {
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e1e6ef;
+}
+
+.panel__eyebrow {
+  margin: 0 0 8px;
+  color: #5367d8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.clock {
+  padding: 22px 0;
+}
+
+.clock__date {
+  margin: 0 0 8px;
+  color: #596579;
+  font-size: 13px;
+}
+
+.clock__time {
+  display: block;
+  color: #172033;
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.panel__status {
+  margin: 12px 0 0;
+  color: #596579;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.site-shortcuts {
+  padding: 0 0 20px;
+}
+
+.site-shortcuts__heading {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.site-shortcuts__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.site-shortcuts__button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d8deea;
+  border-radius: 8px;
+  background: #fff;
+  color: #26334d;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.site-shortcuts__button:hover {
+  border-color: #5367d8;
+  color: #4357c8;
+}
+
+.site-shortcuts__button:focus-visible {
+  outline: 2px solid #5367d8;
+  outline-offset: 2px;
+}
+
+.server-time {
+  padding-top: 20px;
+  border-top: 1px solid #e1e6ef;
+}
+
+.server-time h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.server-time__site {
+  margin: 14px 0 6px;
+  color: #596579;
+  font-size: 13px;
+}
+
+.server-time__clock {
+  display: block;
+  color: #172033;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.server-time__note,
+.server-time__last {
+  margin: 8px 0 0;
+  color: #7a8495;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.server-time__button {
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #5367d8;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.server-time__button:disabled {
+  background: #c5cbd6;
+  cursor: not-allowed;
+}
+
+.schedules {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #e1e6ef;
+}
+
+.schedules h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.schedule-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.schedule-form__field {
+  display: grid;
+  gap: 6px;
+  color: #465269;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.schedule-form input,
+.schedule-form select,
+.schedule-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #d8deea;
+  border-radius: 7px;
+  background: #fff;
+  color: #172033;
+  font: inherit;
+  font-size: 13px;
+}
+
+.schedule-form textarea {
+  resize: vertical;
+}
+
+.schedule-form input:focus-visible,
+.schedule-form select:focus-visible,
+.schedule-form textarea:focus-visible,
+.schedule-form button:focus-visible,
+.schedule-list__actions button:focus-visible {
+  outline: 2px solid #5367d8;
+  outline-offset: 2px;
+}
+
+.schedule-form__datetime {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.schedule-form__status {
+  margin: 0;
+  color: #596579;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.schedule-form__status[data-state="error"] {
+  color: #b42318;
+}
+
+.schedule-form__status[data-state="success"] {
+  color: #247044;
+}
+
+.schedule-form__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.schedule-form__actions button,
+.schedule-list__actions button {
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schedule-form__submit {
+  flex: 1;
+  background: #5367d8;
+  color: #fff;
+}
+
+.schedule-form__cancel,
+.schedule-list__actions button {
+  background: #e9edf5;
+  color: #34415b;
+}
+
+.schedule-list__empty {
+  margin: 16px 0 0;
+  color: #7a8495;
+  font-size: 12px;
+  text-align: center;
+}
+
+.schedule-list {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-list__item {
+  padding: 12px;
+  border: 1px solid #e1e6ef;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.schedule-list__title {
+  margin: 0;
+  color: #172033;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.schedule-list__site,
+.schedule-list__time,
+.schedule-list__dday,
+.schedule-list__countdown,
+.schedule-list__memo {
+  margin: 6px 0 0;
+  color: #596579;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.schedule-list__dday {
+  color: #5367d8;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.schedule-list__dday[data-state="invalid"],
+.schedule-list__countdown[data-state="invalid"] {
+  color: #b42318;
+}
+
+.schedule-list__countdown {
+  color: #34415b;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-list__countdown[data-state="started"] {
+  color: #247044;
+  font-weight: 700;
+}
+
+.schedule-list__countdown[data-state="in-progress"] {
+  color: #596579;
+  font-weight: 700;
+}
+
+.schedule-list__memo {
+  white-space: pre-wrap;
+}
+
+.schedule-list__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.schedule-list__actions .schedule-list__delete {
+  color: #a62929;
+}

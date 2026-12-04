@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>티켓팅 도우미</title>
+    <link rel="stylesheet" href="sidepanel.css">
+    <script type="module" src="sidepanel.js"></script>
+  </head>
+  <body>
+    <main class="panel">
+      <header class="panel__header">
+        <p class="panel__eyebrow">TICKETING HELPER</p>
+        <h1>티켓팅 도우미</h1>
+      </header>
+      <section class="clock" aria-label="한국 표준시간">
+        <p class="clock__date" id="korean-date">시간을 불러오는 중입니다.</p>
+        <time class="clock__time" id="korean-time" datetime="">--:--:--.---</time>
+        <p class="panel__status" id="panel-status" role="status" aria-live="polite">
+          표준시간 동기화 중...
+        </p>
+      </section>
+      <nav class="site-shortcuts" aria-labelledby="site-shortcuts-heading">
+        <h2 class="site-shortcuts__heading" id="site-shortcuts-heading">티켓팅 사이트 바로가기</h2>
+        <div class="site-shortcuts__grid">
+          <button class="site-shortcuts__button" type="button" data-site-id="nol">NOL 티켓</button>
+          <button class="site-shortcuts__button" type="button" data-site-id="yes24">YES24</button>
+          <button class="site-shortcuts__button" type="button" data-site-id="ticketlink">티켓링크</button>
+          <button class="site-shortcuts__button" type="button" data-site-id="melon">멜론티켓</button>
+        </div>
+      </nav>
+      <section class="server-time" aria-labelledby="server-time-heading">
+        <h2 id="server-time-heading">사이트 서버 시간</h2>
+        <p class="server-time__site" id="server-time-site">현재 페이지 확인 중...</p>
+        <time class="server-time__clock" id="server-time-clock" datetime="" hidden>--:--:--.---</time>
+        <p class="server-time__note" id="server-time-note" hidden>
+          HTTP Date 기반 추정값 · 밀리초는 추정입니다. 측정하기를 눌러도 현재 페이지는 유지됩니다.
+        </p>
+        <p class="panel__status" id="server-time-status" role="status" aria-live="polite" hidden>
+        </p>
+        <p class="server-time__last" id="server-time-last" hidden></p>
+        <button class="server-time__button" id="server-time-measure" type="button" disabled>
+          측정하기
+        </button>
+      </section>
+      <section class="schedules" aria-labelledby="schedules-heading">
+        <h2 id="schedules-heading">티켓팅 일정</h2>
+        <form class="schedule-form" id="schedule-form" novalidate>
+          <label class="schedule-form__field">
+            공연명
+            <input id="schedule-title" name="title" type="text" maxlength="150" required>
+          </label>
+          <label class="schedule-form__field">
+            예매처
+            <select id="schedule-site" name="site" required>
+              <option value="">예매처 선택</option>
+            </select>
+          </label>
+          <label class="schedule-form__field" id="schedule-other-site-field" hidden>
+            예매처 주소
+            <input id="schedule-site-url" name="siteUrl" type="url" placeholder="https://example.com">
+          </label>
+          <div class="schedule-form__datetime">
+            <label class="schedule-form__field">
+              예매 날짜
+              <input id="schedule-date" name="date" type="date" required>
+            </label>
+            <label class="schedule-form__field">
+              예매 시간
+              <input id="schedule-time" name="time" type="time" step="60" required>
+            </label>
+          </div>
+          <label class="schedule-form__field">
+            메모
+            <textarea id="schedule-memo" name="memo" rows="3" maxlength="500"></textarea>
+          </label>
+          <p class="schedule-form__status" id="schedule-form-status" role="status" aria-live="polite" hidden></p>
+          <div class="schedule-form__actions">
+            <button class="schedule-form__submit" id="schedule-submit" type="submit">일정 등록</button>
+            <button class="schedule-form__cancel" id="schedule-cancel" type="button" hidden>취소</button>
+          </div>
+        </form>
+        <p class="schedule-list__empty" id="schedule-list-empty" hidden>등록된 일정이 없습니다.</p>
+        <ul class="schedule-list" id="schedule-list"></ul>
+      </section>
+    </main>
+  </body>
+</html>
