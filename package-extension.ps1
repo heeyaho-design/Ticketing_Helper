@@ -14,8 +14,7 @@ $runtimeFiles = @(
   "server-time.js",
   "time.js",
   "notification-icon.js",
-  "notification-icon.png",
-  "kcisa.js"
+  "notification-icon.png"
 )
 
 New-Item -ItemType Directory -Path $extensionDirectory -Force | Out-Null

@@ -14,12 +14,10 @@
   ],
   "host_permissions": [
     "https://hourora.app/*",
-    "https://api.kcisa.kr/*"
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
   ],
-  "optional_host_permissions": [
-    "http://*/*",
-    "https://*/*"
-  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "service-worker.js",
     "type": "module"

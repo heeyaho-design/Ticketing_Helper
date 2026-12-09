@@ -4,13 +4,15 @@ import {
   getPageIdentity,
   getSiteForUrl
 } from "./server-time.js";
-import { searchCulturalPerformances } from "./kcisa.js";
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 const COUNTDOWN_INTERVAL_MS = 1000;
 const COUNTDOWN_DISPLAY_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 const TICKETING_START_NOTICE_DURATION_MS = 10 * 1000;
 const KOREAN_DAY_MS = 24 * 60 * 60 * 1000;
+const PUBLICAI_API_URL =
+  "https://script.google.com/macros/s/AKfycbwwEbhY8ECnL4GaVa4CALNMROGvPEmCwHey1qNzQoXa2bE3EI0pXVxacp-eyGnD6CZeQA/exec";
+const PERFORMANCE_PAGE_SIZE = 20;
 const DEFAULT_NOTIFICATION_SETTINGS = Object.freeze({
   dayBefore: true,
   sameDay9am: true,
@@ -53,12 +55,14 @@ const scheduleCancelButton = document.querySelector("#schedule-cancel");
 const scheduleListElement = document.querySelector("#schedule-list");
 const scheduleListEmptyElement = document.querySelector("#schedule-list-empty");
 const scheduleStatusButtons = document.querySelectorAll("[data-schedule-status]");
-const performanceSearchForm = document.querySelector("#performance-search-form");
-const performanceSearchTitleInput = document.querySelector("#performance-search-title");
-const performanceSearchTypeSelect = document.querySelector("#performance-search-type");
-const performanceSearchButton = document.querySelector("#performance-search-button");
-const performanceSearchStatus = document.querySelector("#performance-search-status");
-const performanceSearchResults = document.querySelector("#performance-search-results");
+const performanceStateButtons = document.querySelectorAll("[data-performance-state]");
+const performanceListStatus = document.querySelector("#performance-list-status");
+const performanceListItems = document.querySelector("#performance-list-items");
+const performancePreviousButton = document.querySelector("#performance-list-previous");
+const performanceNextButton = document.querySelector("#performance-list-next");
+const performancePageLabel = document.querySelector("#performance-list-page");
+const panelPageButtons = document.querySelectorAll("[data-panel-page-target]");
+const panelPageElements = document.querySelectorAll("[data-panel-page]");
 const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
   year: "numeric",
@@ -124,10 +128,225 @@ let requestError = null;
 let schedules = [];
 let editingScheduleId = null;
 let isSavingSchedule = false;
-let isSearchingPerformances = false;
 let selectedScheduleStatus = "upcoming";
+let selectedPerformanceState = "ongoing";
+let currentPerformancePage = 1;
+let performanceHasMore = false;
+let isLoadingPerformances = false;
+let performanceRequestId = 0;
 const scheduleCountdownElements = new Map();
 const scheduleStatuses = new Map();
+
+function selectPanelPage(pageName) {
+  const selectedPage = Array.from(panelPageElements)
+    .find((page) => page.dataset.panelPage === pageName);
+  if (!selectedPage) {
+    console.error("사이드 패널 페이지를 찾을 수 없습니다.", pageName);
+    return;
+  }
+
+  panelPageElements.forEach((page) => {
+    page.hidden = page !== selectedPage;
+  });
+  panelPageButtons.forEach((button) => {
+    button.setAttribute(
+      "aria-current",
+      button.dataset.panelPageTarget === pageName ? "page" : "false"
+    );
+  });
+  if (pageName === "performances") {
+    void loadPerformances("ongoing", 1);
+  }
+}
+
+function getSafePerformanceImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function validatePerformanceListResponse(response, state, page) {
+  if (!response || typeof response !== "object" || response.success !== true) {
+    throw new Error(
+      typeof response?.message === "string" && response.message
+        ? response.message
+        : "공연 목록을 불러오지 못했습니다."
+    );
+  }
+
+  if (
+    response.state !== state
+    || response.page !== page
+    || response.pageSize !== PERFORMANCE_PAGE_SIZE
+    || !Number.isInteger(response.count)
+    || response.count < 0
+    || typeof response.hasMore !== "boolean"
+    || !Array.isArray(response.performances)
+    || response.performances.length > PERFORMANCE_PAGE_SIZE
+  ) {
+    throw new Error("공연 목록 응답 형식이 올바르지 않습니다.");
+  }
+
+  for (const performance of response.performances) {
+    if (
+      !performance
+      || typeof performance !== "object"
+      || !(
+        (typeof performance.id === "string" && performance.id)
+        || (typeof performance.id === "number" && Number.isFinite(performance.id))
+      )
+      || typeof performance.title !== "string"
+      || typeof performance.venue !== "string"
+      || typeof performance.period !== "string"
+      || (performance.poster !== null && typeof performance.poster !== "string")
+      || (performance.detailUrl !== null && typeof performance.detailUrl !== "string")
+    ) {
+      throw new Error("공연 정보 응답 형식이 올바르지 않습니다.");
+    }
+  }
+
+  return response.performances;
+}
+
+function createPerformanceListItem(performance) {
+  const item = document.createElement("li");
+  item.className = "performance-list__item";
+
+  const poster = document.createElement("div");
+  poster.className = "performance-list__poster";
+  const imageUrl = getSafePerformanceImageUrl(performance.poster);
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.src = imageUrl;
+    image.alt = `${performance.title || "공연"} 포스터`;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      poster.textContent = "포스터 없음";
+    }, { once: true });
+    poster.append(image);
+  } else {
+    poster.textContent = "포스터 없음";
+  }
+  item.append(poster);
+
+  const details = document.createElement("div");
+  details.className = "performance-list__details";
+
+  const title = document.createElement("h3");
+  title.className = "performance-list__title";
+  title.textContent = performance.title || "공연명 정보 없음";
+  details.append(title);
+
+  const venue = document.createElement("p");
+  venue.className = "performance-list__detail";
+  venue.textContent = `장소: ${performance.venue || "정보 없음"}`;
+  details.append(venue);
+
+  const period = document.createElement("p");
+  period.className = "performance-list__detail";
+  period.textContent = `기간: ${performance.period || "정보 없음"}`;
+  details.append(period);
+
+  item.append(details);
+  return item;
+}
+
+function renderPerformancePagination() {
+  performanceStateButtons.forEach((button) => {
+    const isSelected = button.dataset.performanceState === selectedPerformanceState;
+    button.setAttribute("aria-pressed", String(isSelected));
+    button.disabled = isLoadingPerformances;
+  });
+  performancePreviousButton.disabled = isLoadingPerformances || currentPerformancePage <= 1;
+  performanceNextButton.disabled = isLoadingPerformances || !performanceHasMore;
+  performancePageLabel.textContent = `${currentPerformancePage}페이지`;
+}
+
+function showPerformanceListStatus(message, state) {
+  performanceListStatus.textContent = message;
+  performanceListStatus.dataset.state = state || "";
+  performanceListStatus.hidden = !message;
+}
+
+async function loadPerformances(state, page) {
+  const requestId = ++performanceRequestId;
+  selectedPerformanceState = state;
+  currentPerformancePage = page;
+  performanceHasMore = false;
+  isLoadingPerformances = true;
+  performanceListItems.replaceChildren();
+  showPerformanceListStatus("공연 목록을 불러오는 중입니다.", "");
+  renderPerformancePagination();
+
+  try {
+    const url = new URL(PUBLICAI_API_URL);
+    url.searchParams.set("action", "list");
+    url.searchParams.set("state", state);
+    url.searchParams.set("page", String(page));
+
+    const response = await fetch(url.href, {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    if (
+      response.redirected
+      && new URL(response.url).hostname === "accounts.google.com"
+    ) {
+      throw new Error("Apps Script 웹 앱에 접근할 수 없습니다. 배포 접근 권한을 확인해 주세요.");
+    }
+    if (!response.ok) {
+      throw new Error(`공연 목록 요청에 실패했습니다. (HTTP ${response.status})`);
+    }
+
+    let responseData;
+    try {
+      responseData = await response.json();
+    } catch {
+      throw new Error("공연 목록 응답을 JSON으로 읽을 수 없습니다.");
+    }
+
+    const performances = validatePerformanceListResponse(responseData, state, page);
+    if (requestId !== performanceRequestId) {
+      return;
+    }
+
+    performanceHasMore = responseData.hasMore;
+    performanceListItems.replaceChildren(
+      ...performances.map(createPerformanceListItem)
+    );
+    showPerformanceListStatus(
+      performances.length === 0 ? "등록된 공연이 없습니다." : "",
+      ""
+    );
+  } catch (error) {
+    if (requestId !== performanceRequestId) {
+      return;
+    }
+
+    showPerformanceListStatus(
+      error instanceof TypeError
+        ? "Apps Script에 연결할 수 없습니다. 네트워크와 웹 앱 배포 설정을 확인해 주세요."
+        : error.message || "공연 목록을 불러오지 못했습니다.",
+      "error"
+    );
+    console.error("PUBLICAi 공연 목록을 불러오지 못했습니다.", error);
+  } finally {
+    if (requestId === performanceRequestId) {
+      isLoadingPerformances = false;
+      renderPerformancePagination();
+    }
+  }
+}
 
 function formatTime(unixMs) {
   const date = new Date(unixMs);
@@ -147,125 +366,6 @@ function renderClock() {
   dateElement.textContent = dateFormatter.format(date);
   timeElement.textContent = formatTime(unixMs);
   timeElement.dateTime = date.toISOString();
-}
-
-function getSafeHttpUrl(value) {
-  if (typeof value !== "string" || !value.trim()) {
-    return null;
-  }
-
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function createPerformanceSearchResult(performance) {
-  const item = document.createElement("li");
-  item.className = "performance-search__result";
-
-  const poster = document.createElement("div");
-  poster.className = "performance-search__poster";
-  const imageUrl = getSafeHttpUrl(performance.imageObject);
-  if (imageUrl) {
-    const image = document.createElement("img");
-    image.src = imageUrl;
-    image.alt = `${performance.title || "공연"} 포스터`;
-    image.loading = "lazy";
-    image.addEventListener("error", () => {
-      poster.textContent = "포스터 없음";
-    }, { once: true });
-    poster.append(image);
-  } else {
-    poster.textContent = "포스터 없음";
-  }
-  item.append(poster);
-
-  const details = document.createElement("div");
-  details.className = "performance-search__details";
-
-  const title = document.createElement("h4");
-  title.className = "performance-search__title";
-  title.textContent = performance.title || "공연명 정보 없음";
-  details.append(title);
-
-  const period = document.createElement("p");
-  period.className = "performance-search__detail";
-  period.textContent = `기간: ${performance.eventPeriod || "정보 없음"}`;
-  details.append(period);
-
-  const venue = document.createElement("p");
-  venue.className = "performance-search__detail";
-  venue.textContent = `장소: ${performance.eventSite || "정보 없음"}`;
-  details.append(venue);
-
-  const detailUrl = getSafeHttpUrl(performance.url);
-  if (detailUrl) {
-    const link = document.createElement("a");
-    link.href = detailUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "상세정보 바로가기";
-    details.append(link);
-  } else {
-    const unavailableLink = document.createElement("p");
-    unavailableLink.className = "performance-search__detail";
-    unavailableLink.textContent = "상세정보 링크가 없습니다.";
-    details.append(unavailableLink);
-  }
-
-  item.append(details);
-  return item;
-}
-
-async function searchPerformances(event) {
-  event.preventDefault();
-  if (isSearchingPerformances) {
-    return;
-  }
-
-  const title = performanceSearchTitleInput.value.trim();
-  if (title.length < 2) {
-    performanceSearchResults.replaceChildren();
-    performanceSearchStatus.textContent = "공연명을 두 글자 이상 입력해 주세요.";
-    performanceSearchStatus.dataset.state = "error";
-    performanceSearchStatus.hidden = false;
-    return;
-  }
-
-  isSearchingPerformances = true;
-  performanceSearchButton.disabled = true;
-  performanceSearchResults.replaceChildren();
-  performanceSearchStatus.textContent = "공연 정보를 검색하고 있습니다.";
-  performanceSearchStatus.dataset.state = "";
-  performanceSearchStatus.hidden = false;
-
-  try {
-    const results = await searchCulturalPerformances(title, {
-      dtype: performanceSearchTypeSelect.value
-    });
-    if (results.length === 0) {
-      performanceSearchStatus.textContent = "검색 결과가 없습니다.";
-      return;
-    }
-
-    performanceSearchResults.replaceChildren(
-      ...results.map(createPerformanceSearchResult)
-    );
-    performanceSearchStatus.textContent = `${results.length}건의 공연을 찾았습니다.`;
-  } catch (error) {
-    performanceSearchResults.replaceChildren();
-    performanceSearchStatus.textContent = error.message || "공연 정보를 불러오지 못했습니다.";
-    performanceSearchStatus.dataset.state = "error";
-    console.error("KCISA 공연 검색에 실패했습니다.", error.message);
-  } finally {
-    isSearchingPerformances = false;
-    performanceSearchButton.disabled = false;
-  }
 }
 
 function renderServerTime() {
@@ -738,7 +838,6 @@ function selectScheduleStatus(status) {
   scheduleStatusButtons.forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.scheduleStatus === status));
   });
-  performanceSearchForm.addEventListener("submit", searchPerformances);
   renderScheduleList();
 }
 
@@ -1090,6 +1189,13 @@ siteShortcutButtons.forEach((button) => {
   });
 });
 
+panelPageButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    selectPanelPage(button.dataset.panelPageTarget);
+  });
+});
+selectPanelPage("helper");
+
 initializeScheduleSiteOptions();
 updateOtherSiteField();
 scheduleSiteSelect.addEventListener("change", updateOtherSiteField);
@@ -1097,6 +1203,22 @@ scheduleForm.addEventListener("submit", saveSchedule);
 scheduleCancelButton.addEventListener("click", resetScheduleForm);
 scheduleStatusButtons.forEach((button) => {
   button.addEventListener("click", () => selectScheduleStatus(button.dataset.scheduleStatus));
+});
+
+performanceStateButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    void loadPerformances(button.dataset.performanceState, 1);
+  });
+});
+performancePreviousButton.addEventListener("click", () => {
+  if (currentPerformancePage > 1) {
+    void loadPerformances(selectedPerformanceState, currentPerformancePage - 1);
+  }
+});
+performanceNextButton.addEventListener("click", () => {
+  if (performanceHasMore) {
+    void loadPerformances(selectedPerformanceState, currentPerformancePage + 1);
+  }
 });
 
 serverMeasureButton.addEventListener("click", requestServerTimeMeasurement);

@@ -13,84 +13,114 @@
         <p class="panel__eyebrow">TICKETING HELPER</p>
         <h1>티켓팅 도우미</h1>
       </header>
-      <section class="clock" aria-label="한국 표준시간">
-        <p class="clock__date" id="korean-date">시간을 불러오는 중입니다.</p>
-        <time class="clock__time" id="korean-time" datetime="">--:--:--.---</time>
-        <p class="panel__status" id="panel-status" role="status" aria-live="polite">
-          표준시간 동기화 중...
-        </p>
-      </section>
-      <nav class="site-shortcuts" aria-labelledby="site-shortcuts-heading">
-        <h2 class="site-shortcuts__heading" id="site-shortcuts-heading">티켓팅 사이트 바로가기</h2>
-        <div class="site-shortcuts__grid">
-          <button class="site-shortcuts__button" type="button" data-site-id="nol">NOL 티켓</button>
-          <button class="site-shortcuts__button" type="button" data-site-id="yes24">YES24</button>
-          <button class="site-shortcuts__button" type="button" data-site-id="ticketlink">티켓링크</button>
-          <button class="site-shortcuts__button" type="button" data-site-id="melon">멜론티켓</button>
-        </div>
-      </nav>
-      <section class="server-time" aria-labelledby="server-time-heading">
-        <h2 id="server-time-heading">사이트 서버 시간</h2>
-        <p class="server-time__site" id="server-time-site">현재 페이지 확인 중...</p>
-        <time class="server-time__clock" id="server-time-clock" datetime="" hidden>--:--:--.---</time>
-        <p class="server-time__note" id="server-time-note" hidden>
-          HTTP Date 기반 추정값 · 밀리초는 추정입니다. 측정하기를 눌러도 현재 페이지는 유지됩니다.
-        </p>
-        <p class="panel__status" id="server-time-status" role="status" aria-live="polite" hidden>
-        </p>
-        <p class="server-time__last" id="server-time-last" hidden></p>
-        <button class="server-time__button" id="server-time-measure" type="button" disabled>
-          측정하기
+      <nav class="panel__navigation" aria-label="페이지 목차">
+        <button
+          class="panel__navigation-button"
+          type="button"
+          data-panel-page-target="helper"
+          aria-current="page"
+        >
+          티켓팅 도우미
         </button>
-      </section>
-      <section class="schedules" aria-labelledby="schedules-heading">
-        <h2 id="schedules-heading">티켓팅 일정</h2>
-        <section class="performance-search" aria-labelledby="performance-search-heading">
-          <h3 id="performance-search-heading">공연 정보 검색</h3>
-          <form class="performance-search__form" id="performance-search-form">
-            <label class="performance-search__field performance-search__field--type">
-              공연 분류
-              <select id="performance-search-type" name="performanceType" required>
-                <option value="뮤지컬" selected>뮤지컬</option>
-                <option value="연극">연극</option>
-                <option value="오페라">오페라</option>
-                <option value="음악">음악</option>
-                <option value="콘서트">콘서트</option>
-                <option value="국악">국악</option>
-                <option value="무용">무용</option>
-                <option value="전시">전시</option>
-                <option value="기타">기타</option>
-              </select>
-            </label>
-            <label class="performance-search__field performance-search__field--title">
-              공연명
-              <input
-                id="performance-search-title"
-                name="performanceTitle"
-                type="search"
-                minlength="2"
-                maxlength="150"
-                placeholder="공연명을 입력하세요"
-                required
-              >
-            </label>
-            <button class="performance-search__button" id="performance-search-button" type="submit">
-              검색
-            </button>
-          </form>
-          <p
-            class="performance-search__status"
-            id="performance-search-status"
-            role="status"
-            aria-live="polite"
-            hidden
-          ></p>
-          <ul
-            class="performance-search__results"
-            id="performance-search-results"
-            aria-label="공연 검색 결과"
-          ></ul>
+        <button
+          class="panel__navigation-button"
+          type="button"
+          data-panel-page-target="performances"
+          aria-current="false"
+        >
+          공연 목록
+        </button>
+        <button
+          class="panel__navigation-button"
+          type="button"
+          data-panel-page-target="schedules"
+          aria-current="false"
+        >
+          티켓팅 일정
+        </button>
+      </nav>
+      <section class="panel-page" data-panel-page="helper" aria-label="티켓팅 도우미">
+        <section class="clock" aria-label="한국 표준시간">
+          <p class="clock__date" id="korean-date">시간을 불러오는 중입니다.</p>
+          <time class="clock__time" id="korean-time" datetime="">--:--:--.---</time>
+          <p class="panel__status" id="panel-status" role="status" aria-live="polite">
+            표준시간 동기화 중...
+          </p>
         </section>
+        <nav class="site-shortcuts" aria-labelledby="site-shortcuts-heading">
+          <h2 class="site-shortcuts__heading" id="site-shortcuts-heading">티켓팅 사이트 바로가기</h2>
+          <div class="site-shortcuts__grid">
+            <button class="site-shortcuts__button" type="button" data-site-id="nol">NOL 티켓</button>
+            <button class="site-shortcuts__button" type="button" data-site-id="yes24">YES24</button>
+            <button class="site-shortcuts__button" type="button" data-site-id="ticketlink">티켓링크</button>
+            <button class="site-shortcuts__button" type="button" data-site-id="melon">멜론티켓</button>
+          </div>
+        </nav>
+        <section class="server-time" aria-labelledby="server-time-heading">
+          <h2 id="server-time-heading">사이트 서버 시간</h2>
+          <p class="server-time__site" id="server-time-site">현재 페이지 확인 중...</p>
+          <time class="server-time__clock" id="server-time-clock" datetime="" hidden>--:--:--.---</time>
+          <p class="server-time__note" id="server-time-note" hidden>
+            HTTP Date 기반 추정값 · 밀리초는 추정입니다. 측정하기를 눌러도 현재 페이지는 유지됩니다.
+          </p>
+          <p class="panel__status" id="server-time-status" role="status" aria-live="polite" hidden>
+          </p>
+          <p class="server-time__last" id="server-time-last" hidden></p>
+          <button class="server-time__button" id="server-time-measure" type="button" disabled>
+            측정하기
+          </button>
+        </section>
+      </section>
+      <section
+        class="panel-page performance-list"
+        data-panel-page="performances"
+        aria-labelledby="performance-list-heading"
+        hidden
+      >
+        <h2 id="performance-list-heading">PUBLICAi 공연 목록</h2>
+        <div class="performance-list__tabs" role="group" aria-label="공연 상태">
+          <button
+            class="performance-list__tab"
+            type="button"
+            data-performance-state="ongoing"
+            aria-pressed="true"
+          >
+            공연 중
+          </button>
+          <button
+            class="performance-list__tab"
+            type="button"
+            data-performance-state="upcoming"
+            aria-pressed="false"
+          >
+            공연 예정
+          </button>
+        </div>
+        <p
+          class="performance-list__status"
+          id="performance-list-status"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+        <ul class="performance-list__items" id="performance-list-items" aria-label="공연 목록"></ul>
+        <nav class="performance-list__pagination" aria-label="공연 목록 페이지 이동">
+          <button class="performance-list__page-button" id="performance-list-previous" type="button">
+            이전
+          </button>
+          <span class="performance-list__page" id="performance-list-page">1페이지</span>
+          <button class="performance-list__page-button" id="performance-list-next" type="button">
+            다음
+          </button>
+        </nav>
+      </section>
+      <section
+        class="panel-page schedules"
+        data-panel-page="schedules"
+        aria-labelledby="schedules-heading"
+        hidden
+      >
+        <h2 id="schedules-heading">티켓팅 일정</h2>
         <form class="schedule-form" id="schedule-form" novalidate>
           <label class="schedule-form__field">
             공연명
