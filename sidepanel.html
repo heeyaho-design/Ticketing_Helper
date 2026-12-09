@@ -45,6 +45,52 @@
       </section>
       <section class="schedules" aria-labelledby="schedules-heading">
         <h2 id="schedules-heading">티켓팅 일정</h2>
+        <section class="performance-search" aria-labelledby="performance-search-heading">
+          <h3 id="performance-search-heading">공연 정보 검색</h3>
+          <form class="performance-search__form" id="performance-search-form">
+            <label class="performance-search__field performance-search__field--type">
+              공연 분류
+              <select id="performance-search-type" name="performanceType" required>
+                <option value="뮤지컬" selected>뮤지컬</option>
+                <option value="연극">연극</option>
+                <option value="오페라">오페라</option>
+                <option value="음악">음악</option>
+                <option value="콘서트">콘서트</option>
+                <option value="국악">국악</option>
+                <option value="무용">무용</option>
+                <option value="전시">전시</option>
+                <option value="기타">기타</option>
+              </select>
+            </label>
+            <label class="performance-search__field performance-search__field--title">
+              공연명
+              <input
+                id="performance-search-title"
+                name="performanceTitle"
+                type="search"
+                minlength="2"
+                maxlength="150"
+                placeholder="공연명을 입력하세요"
+                required
+              >
+            </label>
+            <button class="performance-search__button" id="performance-search-button" type="submit">
+              검색
+            </button>
+          </form>
+          <p
+            class="performance-search__status"
+            id="performance-search-status"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+          <ul
+            class="performance-search__results"
+            id="performance-search-results"
+            aria-label="공연 검색 결과"
+          ></ul>
+        </section>
         <form class="schedule-form" id="schedule-form" novalidate>
           <label class="schedule-form__field">
             공연명
@@ -71,15 +117,41 @@
             </label>
           </div>
           <label class="schedule-form__field">
+            예매 종료일 (선택)
+            <input id="schedule-end-date" name="endDate" type="date">
+          </label>
+          <label class="schedule-form__field">
             메모
             <textarea id="schedule-memo" name="memo" rows="3" maxlength="500"></textarea>
           </label>
+          <fieldset class="schedule-notifications">
+            <legend>알림 시점</legend>
+            <div class="schedule-notifications__options">
+              <label><input type="checkbox" data-notification-setting="dayBefore" checked> 예매 전날 오전 9시</label>
+              <label><input type="checkbox" data-notification-setting="sameDay9am" checked> 예매 당일 오전 9시</label>
+              <label><input type="checkbox" data-notification-setting="minutes10" checked> 10분 전</label>
+              <label><input type="checkbox" data-notification-setting="minutes5" checked> 5분 전</label>
+              <label><input type="checkbox" data-notification-setting="minutes3" checked> 3분 전</label>
+              <label><input type="checkbox" data-notification-setting="minute1" checked> 1분 전</label>
+            </div>
+          </fieldset>
           <p class="schedule-form__status" id="schedule-form-status" role="status" aria-live="polite" hidden></p>
           <div class="schedule-form__actions">
             <button class="schedule-form__submit" id="schedule-submit" type="submit">일정 등록</button>
             <button class="schedule-form__cancel" id="schedule-cancel" type="button" hidden>취소</button>
           </div>
         </form>
+        <div class="schedule-tabs" role="group" aria-label="일정 상태">
+          <button class="schedule-tabs__button" type="button" data-schedule-status="upcoming" aria-pressed="true">
+            예매 예정
+          </button>
+          <button class="schedule-tabs__button" type="button" data-schedule-status="in-progress" aria-pressed="false">
+            예매 진행 중
+          </button>
+          <button class="schedule-tabs__button" type="button" data-schedule-status="ended" aria-pressed="false">
+            종료
+          </button>
+        </div>
         <p class="schedule-list__empty" id="schedule-list-empty" hidden>등록된 일정이 없습니다.</p>
         <ul class="schedule-list" id="schedule-list"></ul>
       </section>

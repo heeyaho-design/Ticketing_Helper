@@ -1,15 +1,29 @@
-import { fetchKoreanTime } from "./time.js";
 import {
   TICKETING_SITES,
   getHostPermissionPattern,
   getPageIdentity,
   getSiteForUrl
 } from "./server-time.js";
+import { searchCulturalPerformances } from "./kcisa.js";
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 const COUNTDOWN_INTERVAL_MS = 1000;
 const COUNTDOWN_DISPLAY_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+const TICKETING_START_NOTICE_DURATION_MS = 10 * 1000;
 const KOREAN_DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_NOTIFICATION_SETTINGS = Object.freeze({
+  dayBefore: true,
+  sameDay9am: true,
+  minutes10: true,
+  minutes5: true,
+  minutes3: true,
+  minute1: true
+});
+const SCHEDULE_STATUS_LABELS = {
+  upcoming: "예매 예정",
+  "in-progress": "예매 진행 중",
+  ended: "종료"
+};
 const SERVER_TIME_STORAGE_KEY = "serverTimeMeasurements";
 const SCHEDULES_STORAGE_KEY = "schedules";
 const OTHER_SITE_ID = "other";
@@ -30,12 +44,21 @@ const scheduleOtherSiteField = document.querySelector("#schedule-other-site-fiel
 const scheduleSiteUrlInput = document.querySelector("#schedule-site-url");
 const scheduleDateInput = document.querySelector("#schedule-date");
 const scheduleTimeInput = document.querySelector("#schedule-time");
+const scheduleEndDateInput = document.querySelector("#schedule-end-date");
 const scheduleMemoInput = document.querySelector("#schedule-memo");
+const scheduleNotificationInputs = document.querySelectorAll("[data-notification-setting]");
 const scheduleFormStatus = document.querySelector("#schedule-form-status");
 const scheduleSubmitButton = document.querySelector("#schedule-submit");
 const scheduleCancelButton = document.querySelector("#schedule-cancel");
 const scheduleListElement = document.querySelector("#schedule-list");
 const scheduleListEmptyElement = document.querySelector("#schedule-list-empty");
+const scheduleStatusButtons = document.querySelectorAll("[data-schedule-status]");
+const performanceSearchForm = document.querySelector("#performance-search-form");
+const performanceSearchTitleInput = document.querySelector("#performance-search-title");
+const performanceSearchTypeSelect = document.querySelector("#performance-search-type");
+const performanceSearchButton = document.querySelector("#performance-search-button");
+const performanceSearchStatus = document.querySelector("#performance-search-status");
+const performanceSearchResults = document.querySelector("#performance-search-results");
 const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
   year: "numeric",
@@ -101,7 +124,10 @@ let requestError = null;
 let schedules = [];
 let editingScheduleId = null;
 let isSavingSchedule = false;
+let isSearchingPerformances = false;
+let selectedScheduleStatus = "upcoming";
 const scheduleCountdownElements = new Map();
+const scheduleStatuses = new Map();
 
 function formatTime(unixMs) {
   const date = new Date(unixMs);
@@ -121,6 +147,125 @@ function renderClock() {
   dateElement.textContent = dateFormatter.format(date);
   timeElement.textContent = formatTime(unixMs);
   timeElement.dateTime = date.toISOString();
+}
+
+function getSafeHttpUrl(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function createPerformanceSearchResult(performance) {
+  const item = document.createElement("li");
+  item.className = "performance-search__result";
+
+  const poster = document.createElement("div");
+  poster.className = "performance-search__poster";
+  const imageUrl = getSafeHttpUrl(performance.imageObject);
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.src = imageUrl;
+    image.alt = `${performance.title || "공연"} 포스터`;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      poster.textContent = "포스터 없음";
+    }, { once: true });
+    poster.append(image);
+  } else {
+    poster.textContent = "포스터 없음";
+  }
+  item.append(poster);
+
+  const details = document.createElement("div");
+  details.className = "performance-search__details";
+
+  const title = document.createElement("h4");
+  title.className = "performance-search__title";
+  title.textContent = performance.title || "공연명 정보 없음";
+  details.append(title);
+
+  const period = document.createElement("p");
+  period.className = "performance-search__detail";
+  period.textContent = `기간: ${performance.eventPeriod || "정보 없음"}`;
+  details.append(period);
+
+  const venue = document.createElement("p");
+  venue.className = "performance-search__detail";
+  venue.textContent = `장소: ${performance.eventSite || "정보 없음"}`;
+  details.append(venue);
+
+  const detailUrl = getSafeHttpUrl(performance.url);
+  if (detailUrl) {
+    const link = document.createElement("a");
+    link.href = detailUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "상세정보 바로가기";
+    details.append(link);
+  } else {
+    const unavailableLink = document.createElement("p");
+    unavailableLink.className = "performance-search__detail";
+    unavailableLink.textContent = "상세정보 링크가 없습니다.";
+    details.append(unavailableLink);
+  }
+
+  item.append(details);
+  return item;
+}
+
+async function searchPerformances(event) {
+  event.preventDefault();
+  if (isSearchingPerformances) {
+    return;
+  }
+
+  const title = performanceSearchTitleInput.value.trim();
+  if (title.length < 2) {
+    performanceSearchResults.replaceChildren();
+    performanceSearchStatus.textContent = "공연명을 두 글자 이상 입력해 주세요.";
+    performanceSearchStatus.dataset.state = "error";
+    performanceSearchStatus.hidden = false;
+    return;
+  }
+
+  isSearchingPerformances = true;
+  performanceSearchButton.disabled = true;
+  performanceSearchResults.replaceChildren();
+  performanceSearchStatus.textContent = "공연 정보를 검색하고 있습니다.";
+  performanceSearchStatus.dataset.state = "";
+  performanceSearchStatus.hidden = false;
+
+  try {
+    const results = await searchCulturalPerformances(title, {
+      dtype: performanceSearchTypeSelect.value
+    });
+    if (results.length === 0) {
+      performanceSearchStatus.textContent = "검색 결과가 없습니다.";
+      return;
+    }
+
+    performanceSearchResults.replaceChildren(
+      ...results.map(createPerformanceSearchResult)
+    );
+    performanceSearchStatus.textContent = `${results.length}건의 공연을 찾았습니다.`;
+  } catch (error) {
+    performanceSearchResults.replaceChildren();
+    performanceSearchStatus.textContent = error.message || "공연 정보를 불러오지 못했습니다.";
+    performanceSearchStatus.dataset.state = "error";
+    console.error("KCISA 공연 검색에 실패했습니다.", error.message);
+  } finally {
+    isSearchingPerformances = false;
+    performanceSearchButton.disabled = false;
+  }
 }
 
 function renderServerTime() {
@@ -157,7 +302,17 @@ async function synchronizeTime() {
   statusElement.textContent = "표준시간 동기화 중...";
 
   try {
-    clockReference = await fetchKoreanTime();
+    const response = await chrome.runtime.sendMessage({
+      type: "SYNCHRONIZE_KOREAN_TIME"
+    });
+    if (!response?.ok || !Number.isFinite(response.unixMs)) {
+      throw new Error(response?.message || "한국 표준시간 동기화에 실패했습니다.");
+    }
+
+    clockReference = {
+      unixMs: response.unixMs,
+      performanceMs: performance.now()
+    };
     statusElement.textContent = "표준시간 동기화 완료";
   } catch (error) {
     clockReference = null;
@@ -279,6 +434,15 @@ function isValidScheduleTime(value) {
   return Boolean(match) && Number(match[1]) < 24 && Number(match[2]) < 60;
 }
 
+function getScheduleNotificationSettings(settings) {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_NOTIFICATION_SETTINGS).map(([key, defaultValue]) => [
+      key,
+      typeof settings?.[key] === "boolean" ? settings[key] : defaultValue
+    ])
+  );
+}
+
 function getScheduleFormValues() {
   if (!scheduleForm.reportValidity()) {
     showScheduleFormMessage("필수 항목을 입력하고 날짜와 시간을 확인해 주세요.", "error");
@@ -289,8 +453,14 @@ function getScheduleFormValues() {
   const site = scheduleSiteSelect.value;
   const date = scheduleDateInput.value;
   const time = scheduleTimeInput.value;
+  const endDate = scheduleEndDateInput.value;
   if (!title || !site || !isValidScheduleDate(date) || !isValidScheduleTime(time)) {
     showScheduleFormMessage("공연명, 예매처, 올바른 날짜와 시간을 입력해 주세요.", "error");
+    return null;
+  }
+
+  if (endDate && (!isValidScheduleDate(endDate) || endDate < date)) {
+    showScheduleFormMessage("예매 종료일은 올바른 날짜이며 예매 시작일과 같거나 이후여야 합니다.", "error");
     return null;
   }
 
@@ -316,6 +486,13 @@ function getScheduleFormValues() {
     site,
     siteUrl,
     ticketingAt: `${date}T${time}:00+09:00`,
+    ticketingEndDate: endDate,
+    notificationSettings: Object.fromEntries(
+      Array.from(scheduleNotificationInputs, (input) => [
+        input.dataset.notificationSetting,
+        input.checked
+      ])
+    ),
     memo: scheduleMemoInput.value.trim()
   };
 }
@@ -357,6 +534,22 @@ function getKoreanDayNumber(unixMs) {
   return Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day));
 }
 
+function getScheduleStatus(schedule, nowMs) {
+  const ticketingAtMs = Date.parse(schedule.ticketingAt);
+  if (!Number.isFinite(ticketingAtMs) || nowMs < ticketingAtMs) {
+    return "upcoming";
+  }
+
+  if (!schedule.ticketingEndDate || !isValidScheduleDate(schedule.ticketingEndDate)) {
+    return "in-progress";
+  }
+
+  const endDateMs = Date.parse(`${schedule.ticketingEndDate}T00:00:00+09:00`);
+  return getKoreanDayNumber(nowMs) > getKoreanDayNumber(endDateMs)
+    ? "ended"
+    : "in-progress";
+}
+
 function getCurrentUnixMs() {
   return clockReference
     ? clockReference.unixMs + (performance.now() - clockReference.performanceMs)
@@ -376,8 +569,31 @@ function formatCountdown(remainingMs) {
 function updateScheduleCountdowns() {
   const nowMs = getCurrentUnixMs();
   const todayNumber = getKoreanDayNumber(nowMs);
+  let hasStatusChanged = false;
+
+  for (const schedule of schedules) {
+    const status = getScheduleStatus(schedule, nowMs);
+    if (scheduleStatuses.get(schedule.id) !== status) {
+      scheduleStatuses.set(schedule.id, status);
+      hasStatusChanged = true;
+    }
+  }
+
+  if (hasStatusChanged) {
+    renderScheduleList();
+    return;
+  }
 
   for (const scheduleElements of scheduleCountdownElements.values()) {
+    const status = getScheduleStatus(scheduleElements, nowMs);
+    if (status === "ended") {
+      scheduleElements.dayLabel.hidden = true;
+      scheduleElements.countdown.hidden = false;
+      scheduleElements.countdown.textContent = "종료";
+      scheduleElements.countdown.dataset.state = "ended";
+      continue;
+    }
+
     const targetMs = Date.parse(scheduleElements.ticketingAt);
     if (!Number.isFinite(targetMs)) {
       scheduleElements.dayLabel.hidden = false;
@@ -391,20 +607,16 @@ function updateScheduleCountdowns() {
 
     const daysUntil = (getKoreanDayNumber(targetMs) - todayNumber) / KOREAN_DAY_MS;
     const remainingMs = targetMs - nowMs;
-    if (remainingMs > 0) {
-      scheduleElements.startedNoticeShown = false;
-    }
 
     if (remainingMs <= 0) {
       scheduleElements.dayLabel.hidden = true;
       scheduleElements.countdown.hidden = false;
-      if (scheduleElements.startedNoticeShown) {
-        scheduleElements.countdown.textContent = "예매 진행 중";
-        scheduleElements.countdown.dataset.state = "in-progress";
-      } else {
+      if (remainingMs > -TICKETING_START_NOTICE_DURATION_MS) {
         scheduleElements.countdown.textContent = "예매 시작!";
         scheduleElements.countdown.dataset.state = "started";
-        scheduleElements.startedNoticeShown = true;
+      } else {
+        scheduleElements.countdown.textContent = "예매 진행 중";
+        scheduleElements.countdown.dataset.state = "in-progress";
       }
     } else if (remainingMs > COUNTDOWN_DISPLAY_THRESHOLD_MS) {
       scheduleElements.dayLabel.hidden = false;
@@ -424,20 +636,29 @@ function updateScheduleCountdowns() {
 function renderScheduleList() {
   scheduleListElement.replaceChildren();
   scheduleCountdownElements.clear();
-  scheduleListEmptyElement.hidden = schedules.length > 0;
-  if (schedules.length === 0) {
+  scheduleStatuses.clear();
+  const renderedAtMs = getCurrentUnixMs();
+  for (const schedule of schedules) {
+    scheduleStatuses.set(schedule.id, getScheduleStatus(schedule, renderedAtMs));
+  }
+  const matchingSchedules = schedules.filter((schedule) =>
+    scheduleStatuses.get(schedule.id) === selectedScheduleStatus
+  );
+  scheduleListEmptyElement.hidden = matchingSchedules.length > 0;
+  scheduleListEmptyElement.textContent = schedules.length === 0
+    ? "등록된 일정이 없습니다."
+    : `${SCHEDULE_STATUS_LABELS[selectedScheduleStatus]} 일정이 없습니다.`;
+  if (matchingSchedules.length === 0) {
     updateScheduleCountdowns();
     return;
   }
 
-  const orderedSchedules = schedules.slice().sort((first, second) => {
+  const orderedSchedules = matchingSchedules.slice().sort((first, second) => {
     const firstTime = Date.parse(first.ticketingAt);
     const secondTime = Date.parse(second.ticketingAt);
     return (Number.isFinite(firstTime) ? firstTime : Infinity)
       - (Number.isFinite(secondTime) ? secondTime : Infinity);
   });
-  const renderedAtMs = getCurrentUnixMs();
-
   for (const schedule of orderedSchedules) {
     const item = document.createElement("li");
     item.className = "schedule-list__item";
@@ -463,6 +684,11 @@ function renderScheduleList() {
     }
     item.append(time);
 
+    const endDate = document.createElement("p");
+    endDate.className = "schedule-list__site";
+    endDate.textContent = `예매 종료일: ${schedule.ticketingEndDate || "미입력"}`;
+    item.append(endDate);
+
     const dayLabel = document.createElement("p");
     dayLabel.className = "schedule-list__dday";
     dayLabel.hidden = true;
@@ -472,13 +698,11 @@ function renderScheduleList() {
     countdown.className = "schedule-list__countdown";
     countdown.hidden = true;
     item.append(countdown);
-    const targetMs = Date.parse(schedule.ticketingAt);
     scheduleCountdownElements.set(schedule.id, {
       ticketingAt: schedule.ticketingAt,
+      ticketingEndDate: schedule.ticketingEndDate || "",
       dayLabel,
-      countdown,
-      startedNoticeShown: Number.isFinite(targetMs)
-        && Math.floor(renderedAtMs / 1000) > Math.floor(targetMs / 1000)
+      countdown
     });
 
     if (schedule.memo) {
@@ -507,6 +731,15 @@ function renderScheduleList() {
   }
 
   updateScheduleCountdowns();
+}
+
+function selectScheduleStatus(status) {
+  selectedScheduleStatus = status;
+  scheduleStatusButtons.forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.scheduleStatus === status));
+  });
+  performanceSearchForm.addEventListener("submit", searchPerformances);
+  renderScheduleList();
 }
 
 function validateScheduleList(value) {
@@ -582,6 +815,8 @@ async function saveSchedule(event) {
       id: existingSchedule?.id || crypto.randomUUID(),
       title: values.title,
       ticketingAt: values.ticketingAt,
+      ticketingEndDate: values.ticketingEndDate,
+      notificationSettings: values.notificationSettings,
       site: values.site,
       siteUrl: values.siteUrl,
       venue: existingSchedule?.venue || "",
@@ -636,7 +871,12 @@ function editSchedule(scheduleId) {
   scheduleSiteUrlInput.value = schedule.siteUrl || "";
   scheduleDateInput.value = dateTime.date;
   scheduleTimeInput.value = dateTime.time;
+  scheduleEndDateInput.value = schedule.ticketingEndDate || "";
   scheduleMemoInput.value = schedule.memo || "";
+  const notificationSettings = getScheduleNotificationSettings(schedule.notificationSettings);
+  scheduleNotificationInputs.forEach((input) => {
+    input.checked = notificationSettings[input.dataset.notificationSetting];
+  });
   scheduleSubmitButton.textContent = "일정 저장";
   scheduleCancelButton.hidden = false;
   showScheduleFormMessage("", "");
@@ -855,6 +1095,9 @@ updateOtherSiteField();
 scheduleSiteSelect.addEventListener("change", updateOtherSiteField);
 scheduleForm.addEventListener("submit", saveSchedule);
 scheduleCancelButton.addEventListener("click", resetScheduleForm);
+scheduleStatusButtons.forEach((button) => {
+  button.addEventListener("click", () => selectScheduleStatus(button.dataset.scheduleStatus));
+});
 
 serverMeasureButton.addEventListener("click", requestServerTimeMeasurement);
 

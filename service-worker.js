@@ -4,19 +4,330 @@ import {
   getSiteForUrl,
   HTTP_URL_PATTERNS
 } from "./server-time.js";
+import { NOTIFICATION_ICON_URL } from "./notification-icon.js";
+import { fetchKoreanTime } from "./time.js";
 
 const SERVER_TIME_STORAGE_KEY = "serverTimeMeasurements";
+const SCHEDULES_STORAGE_KEY = "schedules";
 const MEASUREMENT_TIMEOUT_MS = 12000;
+const SCHEDULE_ALARM_PREFIX = "ticketing-notification:";
+const SERVER_TIME_SYNC_ALARM_NAME = "ticketing-server-time-sync";
+const SERVER_TIME_SYNC_INTERVAL_MINUTES = 5;
+const SERVER_TIME_SYNC_RETRY_MINUTES = 1;
+const KOREAN_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "numeric",
+  weekday: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+const KOREAN_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+const DEFAULT_NOTIFICATION_SETTINGS = Object.freeze({
+  dayBefore: true,
+  sameDay9am: true,
+  minutes10: true,
+  minutes5: true,
+  minutes3: true,
+  minute1: true
+});
+const NOTIFICATION_OFFSETS_MS = Object.freeze({
+  minutes10: 10 * 60 * 1000,
+  minutes5: 5 * 60 * 1000,
+  minutes3: 3 * 60 * 1000,
+  minute1: 60 * 1000
+});
+const NOTIFICATION_MESSAGES = Object.freeze({
+  dayBefore: (schedule) =>
+    `${schedule.title || "공연명 미입력"} 티켓팅이 ${KOREAN_DATE_TIME_FORMATTER.format(new Date(Date.parse(schedule.ticketingAt)))}에 예정되어 있습니다.`,
+  sameDay9am: (schedule) =>
+    `${schedule.title || "공연명 미입력"} 티켓팅이 오늘 ${KOREAN_TIME_FORMATTER.format(new Date(Date.parse(schedule.ticketingAt)))}에 예정되어 있습니다.`,
+  minutes10: (schedule) =>
+    `${schedule.title || "공연명 미입력"} 티켓 오픈까지 10분 남았습니다.`,
+  minutes5: () => "오픈까지 5분 남았습니다. 로그인, 팝업차단 확인 해주세요.",
+  minutes3: () => "오픈까지 3분 남았습니다. 손을 풀어주세요!",
+  minute1: () => "오픈까지 1분 남았습니다. 행운을 빌어요!"
+});
 const EXTENSION_ORIGIN = `chrome-extension://${chrome.runtime.id}`;
 let activeMeasurement = null;
 let isStartingMeasurement = false;
 let storageWriteQueue = Promise.resolve();
+let scheduleAlarmQueue = Promise.resolve();
+let serverTimeReference = null;
+let serverTimeSyncPromise = null;
 
 function enableActionClickToOpenPanel() {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
     .catch((error) => {
       console.error("사이드 패널 열기 설정에 실패했습니다.", error);
     });
+}
+
+function getCurrentServerTimeMs() {
+  if (!serverTimeReference) {
+    return null;
+  }
+
+  return serverTimeReference.unixMs
+    + (performance.now() - serverTimeReference.performanceMs);
+}
+
+async function scheduleServerTimeSync(delayInMinutes) {
+  await chrome.alarms.create(SERVER_TIME_SYNC_ALARM_NAME, { delayInMinutes });
+}
+
+function synchronizeServerTime() {
+  if (serverTimeSyncPromise) {
+    return serverTimeSyncPromise;
+  }
+
+  const operation = (async () => {
+    try {
+      serverTimeReference = await fetchKoreanTime();
+      await enqueueScheduleAlarmReconciliation();
+      await scheduleServerTimeSync(SERVER_TIME_SYNC_INTERVAL_MINUTES);
+      return { ok: true, unixMs: getCurrentServerTimeMs() };
+    } catch (error) {
+      console.error("한국 표준시간 동기화에 실패했습니다. 알림 예약을 보류하고 재시도합니다.", error);
+      try {
+        await scheduleServerTimeSync(SERVER_TIME_SYNC_RETRY_MINUTES);
+      } catch (retryError) {
+        console.error("한국 표준시간 동기화를 다시 예약하지 못했습니다.", retryError);
+      }
+      return { ok: false, message: error.message };
+    }
+  })();
+
+  serverTimeSyncPromise = operation;
+  operation.then(() => {
+    if (serverTimeSyncPromise === operation) {
+      serverTimeSyncPromise = null;
+    }
+  });
+  return operation;
+}
+
+function getScheduleNotificationSettings(settings) {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_NOTIFICATION_SETTINGS).map(([key, defaultValue]) => [
+      key,
+      typeof settings?.[key] === "boolean" ? settings[key] : defaultValue
+    ])
+  );
+}
+
+function getScheduleAlarmName(scheduleId, notificationKey) {
+  return `${SCHEDULE_ALARM_PREFIX}${encodeURIComponent(scheduleId)}:${notificationKey}`;
+}
+
+function getScheduleIdFromAlarmName(alarmName) {
+  if (typeof alarmName !== "string" || !alarmName.startsWith(SCHEDULE_ALARM_PREFIX)) {
+    return null;
+  }
+
+  const suffix = alarmName.slice(SCHEDULE_ALARM_PREFIX.length);
+  const separatorIndex = suffix.lastIndexOf(":");
+  if (separatorIndex < 0) {
+    return null;
+  }
+
+  try {
+    return decodeURIComponent(suffix.slice(0, separatorIndex));
+  } catch {
+    return null;
+  }
+}
+
+function getScheduleAlarmDefinitions(schedule) {
+  if (!schedule || typeof schedule.id !== "string" || !schedule.id) {
+    return [];
+  }
+
+  const ticketingAtMs = Date.parse(schedule.ticketingAt);
+  if (!Number.isFinite(ticketingAtMs)) {
+    return [];
+  }
+
+  const parts = KOREAN_DATE_TIME_FORMATTER.formatToParts(new Date(ticketingAtMs));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const dateAtKoreanMidnightUtcMs = Date.UTC(
+    Number(values.year),
+    Number(values.month) - 1,
+    Number(values.day)
+  );
+  const settings = getScheduleNotificationSettings(schedule.notificationSettings);
+  const definitions = [];
+
+  if (settings.dayBefore) {
+    definitions.push({
+      key: "dayBefore",
+      when: dateAtKoreanMidnightUtcMs - 24 * 60 * 60 * 1000
+    });
+  }
+
+  const sameDay9amMs = dateAtKoreanMidnightUtcMs;
+  if (settings.sameDay9am && ticketingAtMs >= sameDay9amMs) {
+    definitions.push({ key: "sameDay9am", when: sameDay9amMs });
+  }
+
+  for (const [key, offsetMs] of Object.entries(NOTIFICATION_OFFSETS_MS)) {
+    if (settings[key]) {
+      definitions.push({ key, when: ticketingAtMs - offsetMs });
+    }
+  }
+
+  return definitions.map(({ key, when }) => ({
+    key,
+    when,
+    name: getScheduleAlarmName(schedule.id, key)
+  }));
+}
+
+function getScheduleIdsFromList(value) {
+  if (!Array.isArray(value)) {
+    return new Map();
+  }
+
+  return new Map(value
+    .filter((schedule) => schedule && typeof schedule.id === "string" && schedule.id)
+    .map((schedule) => [schedule.id, schedule]));
+}
+
+function getChangedScheduleIds(previousValue, nextValue) {
+  const previousSchedules = getScheduleIdsFromList(previousValue);
+  const nextSchedules = getScheduleIdsFromList(nextValue);
+  const scheduleIds = new Set([...previousSchedules.keys(), ...nextSchedules.keys()]);
+
+  return Array.from(scheduleIds).filter((scheduleId) =>
+    JSON.stringify(previousSchedules.get(scheduleId))
+    !== JSON.stringify(nextSchedules.get(scheduleId))
+  );
+}
+
+async function reconcileScheduleAlarms(scheduleIds = null) {
+  const stored = await chrome.storage.local.get(SCHEDULES_STORAGE_KEY);
+  const schedules = stored[SCHEDULES_STORAGE_KEY] === undefined
+    ? []
+    : stored[SCHEDULES_STORAGE_KEY];
+  if (!Array.isArray(schedules)) {
+    throw new Error("저장된 일정 데이터 형식이 올바르지 않습니다.");
+  }
+
+  const currentAlarms = await chrome.alarms.getAll();
+  const targetScheduleIds = scheduleIds === null
+    ? new Set([
+      ...getScheduleIdsFromList(schedules).keys(),
+      ...currentAlarms
+        .map((alarm) => getScheduleIdFromAlarmName(alarm?.name))
+        .filter(Boolean)
+    ])
+    : new Set(scheduleIds);
+  const currentServerTimeMs = getCurrentServerTimeMs();
+  if (!Number.isFinite(currentServerTimeMs)) {
+    throw new Error("알림을 예약하려면 서버 시간 동기화가 필요합니다.");
+  }
+
+  const systemClockOffsetMs = currentServerTimeMs - Date.now();
+  const definitions = schedules
+    .filter((schedule) => schedule && targetScheduleIds.has(schedule.id))
+    .flatMap(getScheduleAlarmDefinitions)
+    .filter((definition) => definition.when > currentServerTimeMs);
+  const expectedAlarmNames = new Set(definitions.map((definition) => definition.name));
+
+  for (const alarm of currentAlarms) {
+    const scheduleId = getScheduleIdFromAlarmName(alarm.name);
+    if (scheduleId && targetScheduleIds.has(scheduleId) && !expectedAlarmNames.has(alarm.name)) {
+      await chrome.alarms.clear(alarm.name);
+    }
+  }
+
+  for (const definition of definitions) {
+    await chrome.alarms.create(definition.name, {
+      when: definition.when - systemClockOffsetMs
+    });
+  }
+}
+
+function enqueueScheduleAlarmReconciliation(scheduleIds = null) {
+  if (!serverTimeReference) {
+    return Promise.resolve();
+  }
+
+  const operation = scheduleAlarmQueue.then(() => reconcileScheduleAlarms(scheduleIds));
+  scheduleAlarmQueue = operation.catch((error) => {
+    console.error("티켓팅 일정 알람을 갱신하지 못했습니다.", error);
+  });
+  return scheduleAlarmQueue;
+}
+
+async function handleScheduleAlarm(alarm) {
+  const scheduleId = getScheduleIdFromAlarmName(alarm?.name);
+  if (!scheduleId) {
+    return;
+  }
+
+  if (!serverTimeReference) {
+    const syncResult = await synchronizeServerTime();
+    if (!syncResult.ok) {
+      return;
+    }
+  }
+
+  const stored = await chrome.storage.local.get(SCHEDULES_STORAGE_KEY);
+  const schedules = stored[SCHEDULES_STORAGE_KEY];
+  const schedule = Array.isArray(schedules)
+    ? schedules.find((item) => item?.id === scheduleId)
+    : null;
+  const definition = schedule
+    ? getScheduleAlarmDefinitions(schedule).find((item) => item.name === alarm.name)
+    : null;
+  const currentServerTimeMs = getCurrentServerTimeMs();
+  if (
+    !schedule
+    || !definition
+    || !Number.isFinite(currentServerTimeMs)
+    || definition.when > currentServerTimeMs
+  ) {
+    await enqueueScheduleAlarmReconciliation([scheduleId]);
+    return;
+  }
+
+  if (!NOTIFICATION_MESSAGES[definition.key]) {
+    await enqueueScheduleAlarmReconciliation([scheduleId]);
+    return;
+  }
+
+  await chrome.notifications.create(alarm.name, {
+    type: "basic",
+    iconUrl: NOTIFICATION_ICON_URL,
+    title: `⏰ ${schedule.title || "티켓팅 일정"}`,
+    message: NOTIFICATION_MESSAGES[definition.key](schedule),
+    priority: 2
+  });
+}
+
+function handleScheduleStorageChanged(changes, areaName) {
+  if (areaName !== "local" || !changes[SCHEDULES_STORAGE_KEY]) {
+    return;
+  }
+
+  const change = changes[SCHEDULES_STORAGE_KEY];
+  if (change.newValue !== undefined && !Array.isArray(change.newValue)) {
+    console.error("저장된 일정 데이터 형식이 올바르지 않아 알람을 갱신하지 못했습니다.");
+    return;
+  }
+
+  const changedScheduleIds = getChangedScheduleIds(change.oldValue, change.newValue);
+  if (changedScheduleIds.length > 0) {
+    void enqueueScheduleAlarmReconciliation(changedScheduleIds);
+  }
 }
 
 function updateSiteRecord(siteId, changes) {
@@ -507,8 +818,31 @@ function handleTabRemoved(tabId) {
   });
 }
 
-chrome.runtime.onInstalled.addListener(enableActionClickToOpenPanel);
-chrome.runtime.onStartup.addListener(enableActionClickToOpenPanel);
+chrome.runtime.onInstalled.addListener(() => {
+  enableActionClickToOpenPanel();
+  void synchronizeServerTime();
+});
+chrome.runtime.onStartup.addListener(() => {
+  enableActionClickToOpenPanel();
+  void synchronizeServerTime();
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === SERVER_TIME_SYNC_ALARM_NAME) {
+    void synchronizeServerTime();
+    return;
+  }
+
+  if (typeof alarm.name !== "string" || !alarm.name.startsWith(SCHEDULE_ALARM_PREFIX)) {
+    return;
+  }
+
+  handleScheduleAlarm(alarm).catch((error) => {
+    console.error("티켓팅 알림을 표시하지 못했습니다.", error);
+  });
+});
+chrome.storage.onChanged.addListener(handleScheduleStorageChanged);
+void synchronizeServerTime();
 
 chrome.webRequest.onBeforeRequest.addListener(
   handleProbeBeforeRequest,
@@ -541,6 +875,17 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener(handleTabRemoved);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "SYNCHRONIZE_KOREAN_TIME") {
+    synchronizeServerTime()
+      .then(sendResponse)
+      .catch((error) => {
+        console.error("한국 표준시간 동기화 요청을 처리하지 못했습니다.", error);
+        sendResponse({ ok: false, message: error.message });
+      });
+
+    return true;
+  }
+
   if (message?.type !== "START_SERVER_TIME_MEASUREMENT") {
     return;
   }

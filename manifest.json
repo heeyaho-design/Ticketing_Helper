@@ -8,10 +8,13 @@
     "sidePanel",
     "tabs",
     "storage",
+    "alarms",
+    "notifications",
     "webRequest"
   ],
   "host_permissions": [
-    "https://hourora.app/*"
+    "https://hourora.app/*",
+    "https://api.kcisa.kr/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
