@@ -246,6 +246,13 @@ function createPerformanceListItem(performance) {
   title.textContent = performance.title || "공연명 정보 없음";
   details.append(title);
 
+  if (typeof performance.genre === "string" && performance.genre.trim()) {
+    const genre = document.createElement("p");
+    genre.className = "performance-list__detail";
+    genre.textContent = `장르: ${performance.genre.trim()}`;
+    details.append(genre);
+  }
+
   const venue = document.createElement("p");
   venue.className = "performance-list__detail";
   venue.textContent = `장소: ${performance.venue || "정보 없음"}`;
@@ -316,6 +323,13 @@ async function loadPerformances(state, page) {
     }
 
     const performances = validatePerformanceListResponse(responseData, state, page);
+    performances.forEach((performance) => {
+      console.log(
+        "PUBLICAi 공연 응답 필드 및 장르:",
+        Object.keys(performance),
+        performance.genre
+      );
+    });
     if (requestId !== performanceRequestId) {
       return;
     }
