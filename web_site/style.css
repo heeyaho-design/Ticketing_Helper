@@ -603,6 +603,24 @@ input:focus-visible {
   margin-top: 32px;
 }
 
+.pagination-controls[hidden] {
+  display: none;
+}
+
+.favorite-sync-status {
+  margin: 10px 0 0;
+  color: #969a92;
+  font-size: 11px;
+}
+
+.favorite-sync-status[data-state="connected"] {
+  color: var(--green);
+}
+
+.favorite-sync-status[data-state="error"] {
+  color: #b24b3b;
+}
+
 .page-navigation-form {
   display: flex;
   align-items: center;

@@ -25,17 +25,23 @@
 
 PRD의 구성을 기본으로 하고, 파일은 프로젝트 루트에 둔다. 실제 구현이 시작되면 기존 파일 구조와 일치하도록 이 문서를 갱신한다.
 
+> **[구현 차이]** 표시는 2026-12-11 저장소 코드와 문서가 다른 부분이다. 규칙이나 요구사항을 바꾼 것이 아니라 차이를 표시한 것이며, 해소 방향은 별도로 결정한다.
+
 | 파일 | 책임 |
 |---|---|
 | `manifest.json` | MV3 설정, 진입점, 최소 권한 |
-| `service-worker.js` | 알람 복구·예약, 알림, 사용자 요청 기반 HTTP 측정, HTTP/HTTPS 응답 헤더 관찰 |
+| `service-worker.js` | 한국 표준시간 동기화 상태, 알람 복구·예약, 알림, 사용자 요청 기반 HTTP 측정, HTTP/HTTPS 응답 헤더 관찰, 관심 공연 저장·웹사이트 동기화 메시지 처리 |
+| `favorites.js` | 관심 공연 데이터 검증·병합, 동기화 허용 주소와 메시지 상수 (서비스 워커·패널 공용) |
 | `sidepanel.html` | 사이드 패널의 정적 마크업 |
 | `sidepanel.js` | UI 이벤트, 화면 갱신, 기능 모듈 연결 |
 | `sidepanel.css` | 사이드 패널 스타일 |
-| `time.js` | Hourora 한국 표준시간 동기화 및 시간 기준 계산 |
+| `time.js` | UTCTime.app 한국 표준시간 동기화 및 시간 기준 계산 |
 | `server-time.js` | 티켓 사이트 바로가기, HTTP/HTTPS URL 판별, 페이지 식별 및 호스트 권한 패턴 |
-| `kopis.js` | KOPIS 요청, XML 파싱 및 데이터 정규화 |
-| `offscreen.html`, `offscreen.js` | 필요할 때 알림음 재생 |
+| `notification-icon.js`, `notification-icon.png` | 알림 아이콘 URL과 이미지 |
+| `package-extension.ps1` | 허용 목록 기반 배포 압축(`dist/Ticketing_Helper.zip`) |
+| `kopis.js` | KOPIS 요청, XML 파싱 및 데이터 정규화 **[구현 차이: 파일 없음]** |
+| `offscreen.html`, `offscreen.js` | 필요할 때 알림음 재생 **[구현 차이: 파일 없음]** |
+| `web_site/` | 확장과 별개의 정적 웹사이트. 아래 "웹사이트" 절을 따른다 |
 
 기능 책임이 커지면 해당 기능 안에서 작은 모듈로 분리한다. 기존 파일 책임을 겹치게 하거나, 편의를 위해 모든 로직을 하나의 파일에 몰아넣지 않는다.
 예매 사이트별 서버시간 추정은 `time.js`의 한국 표준시간 기능과 분리해 별도 모듈에서 구현한다.
@@ -45,8 +51,8 @@ PRD의 구성을 기본으로 하고, 파일은 프로젝트 루트에 둔다. �
 - `service-worker.js`는 UI 상태를 관리하지 않는다. 지속 데이터는 `chrome.storage.local`에 저장한다. 진행 중인 서버시간 요청은 서비스 워커에서 관리하고, 서비스 워커가 재시작되어 측정이 끊기면 실패 상태를 저장한다.
 - 패널 UI는 표시와 사용자 입력을 담당한다. 지속 알림은 패널이 닫혀 있어도 동작하도록 `chrome.alarms`와 서비스 워커에서 처리한다.
 - 시간 계산과 외부 API 처리는 UI 이벤트 처리 코드에서 분리한다.
-- Hourora 한국 표준시간 동기화와 예매 사이트 서버시간 추정은 서로 다른 기능·상태로 유지한다. Hourora 응답을 사이트 서버시간으로 사용하지 않는다.
-- KOPIS 응답은 XML 원본을 UI와 저장소에 퍼뜨리지 말고, 필요한 필드만 가진 일반 JavaScript 객체로 변환한다.
+- UTCTime.app 한국 표준시간 동기화와 예매 사이트 서버시간 추정은 서로 다른 기능·상태로 유지한다. UTCTime.app 응답을 사이트 서버시간으로 사용하지 않는다.
+- KOPIS 응답은 XML 원본을 UI와 저장소에 퍼뜨리지 말고, 필요한 필드만 가진 일반 JavaScript 객체로 변환한다. **[구현 차이: 현재 KOPIS 직접 호출 코드 없음]**
 - 외부 API 서비스 키는 코드나 저장소에 커밋하지 않는다. 예시 설정 파일에는 실제 키를 넣지 않는다.
 - 배포 압축은 `package-extension.ps1`의 허용 목록으로 만들며, 로컬 설정 파일과 테스트 파일은 포함하지 않는다.
 - 외부 요청·Chrome API 호출은 한 곳에서 실패를 처리하고, UI에 측정 실패·권한 필요·검색 실패 등 구체적인 상태를 전달한다.
@@ -84,6 +90,35 @@ PRD의 구성을 기본으로 하고, 파일은 프로젝트 루트에 둔다. �
 - 알림 예약 시 서버 시각과 시스템 시각의 차이를 반영하고, 실행 직전에 서버 기준 현재 시각과 예약 시각을 비교한다. 서버 시간 동기화가 실패하면 시스템 시각으로 대체하지 않고 재시도하며, 서버 시각 기준으로 이미 지난 알림 시점은 예약하거나 뒤늦게 울리지 않는다. 중복 알림 방지를 위한 상태는 영속 저장소와 대조한다.
 - Offscreen 문서는 필요한 순간에만 사용하고, 알림이 중복 재생되지 않도록 Chrome 알림과 오디오의 역할을 분리한다.
 - Chrome API의 콜백/Promise 방식은 해당 API가 지원하는 방식을 사용하고, 오류 상태를 명시적으로 확인한다.
+
+## 공연 목록 API (Apps Script)
+
+- 현재 공연 목록은 Google Apps Script 웹앱을 거쳐 가져온다. 호출하는 곳은 웹사이트(`web_site/script.js`)뿐이다. 사이드 패널은 공연 목록을 보여 주지 않고 관심 공연만 보여 준다.
+- 웹앱 URL 상수 `PUBLICAI_API_URL`과 응답 검증 함수 `validatePerformanceListResponse`는 `web_site/script.js`에 있다. 확장에서 이 API를 다시 호출하게 되면 `host_permissions`에 Google 호스트를 추가해야 한다.
+- 응답 형식은 검증 함수가 확인하는 필드를 기준으로 한다(PRD 4.4). 검증 실패, 빈 목록, Google 로그인 페이지로의 리다이렉트를 성공처럼 처리하지 않는다.
+- Apps Script 소스는 이 저장소에 없다. 웹앱이 어떤 외부 사이트에서 데이터를 가져오는지, 키를 어디에 두는지는 소스를 확인하기 전까지 **미확인**으로 두고 추측해 쓰지 않는다.
+- Apps Script 소스를 저장소에 들이는 경우 API 키와 비밀값은 Script Properties에만 두고, clasp 인증 파일(`.clasprc.json`)과 프로젝트 파일(`.clasp.json`)은 커밋하지 않는다.
+- 웹앱을 배포하면 운영 중인 API가 바뀐다. 배포는 사용자가 명시적으로 요청할 때만 하고, 웹앱 URL이 바뀌지 않도록 기존 배포를 갱신한다.
+
+## 웹사이트 (`web_site/`)
+
+- 확장 프로그램과 같은 저장소에 있는 별도의 정적 웹사이트다. 확장과 코드를 공유하지 않는다. 공연 목록 API는 웹사이트만 쓰고, 관심 공연은 아래 "관심 공연 동기화" 절의 메시지로 동기화한다.
+- 배포 압축에 포함하지 않는다. `package-extension.ps1` 허용 목록에 추가하지 않는다.
+- 일반 `<script defer>`로 로드하는 순수 JavaScript다(`"use strict"`, ES module 아님). 빌드 도구를 추가하지 않는다.
+- `chrome.*` API, manifest, 권한 규칙은 적용되지 않는다. 예외로 `favorites-store.js`만 확장과 통신하는 `chrome.runtime.sendMessage`·`connect`를 쓰며, 확장이 없거나 응답하지 않는 환경에서도 동작해야 한다. 순수 JavaScript, 한국어 문구, `textContent` 사용, 실패 상태 표시, 외부 응답 검증 규칙은 그대로 적용한다.
+- 확장 파일(`sidepanel.js`, `favorites.js` 등)을 import하지 않는다.
+- 로컬 실행은 VS Code Live Server(포트 5501, `.vscode/settings.json`)를 사용한다. 웹사이트의 배포 위치와 방식은 미확인이다.
+
+## 관심 공연 동기화 (웹사이트 ↔ 확장)
+
+- 확장의 `chrome.storage.local` `favoritePerformances`가 기준 데이터다. 웹사이트는 `localStorage`에 사본을 두고, 확장이 없을 때도 그 사본으로 동작한다.
+- 저장은 서비스 워커의 대기열에서만 한다. 패널은 `UPDATE_FAVORITE_PERFORMANCE` 메시지로, 웹사이트는 `TICKETPICK_FAVORITES_SYNC` 메시지(`externally_connectable`)로 요청한다.
+- 병합은 공연 ID별로 마지막 추가 시각과 마지막 삭제 시각 중 늦은 쪽을 따르고, 같으면 삭제를 따른다. 삭제 기록(`removed`)을 지우거나 무시하면 삭제한 항목이 되살아나므로 유지한다(180일 보관).
+- 허용 주소는 `favorites.js`의 `FAVORITE_SYNC_ALLOWED_ORIGINS`(포트까지 정확히 비교)와 `manifest.json`의 `externally_connectable.matches`를 함께 관리한다. 배포 도메인을 추가할 때도 두 곳을 함께 수정한다.
+- 서비스 워커는 보낸 주소, 메시지 type·version, 연결 이름, 모든 항목의 형식·길이·URL 프로토콜·시각을 검증하고, 하나라도 틀리면 요청 전체를 거부한다. 일부만 저장하지 않는다.
+- 검증·병합 규칙은 `favorites.js`와 `web_site/favorites-store.js`에 각각 있다. 한쪽을 바꾸면 다른 쪽도 같은 규칙으로 바꾼다.
+- 서비스 워커는 약 30초 동안 할 일이 없으면 멈추고 웹사이트 연결이 끊긴다. 웹사이트는 화면에 보이는 동안에만 20초 간격으로 연결 유지 메시지를 보내고, 숨겨지면 멈춘다. 끊긴 연결의 자동 재연결은 보이는 동안 한 번만 하고 짧은 간격으로 반복하지 않는다.
+- 웹사이트의 확장 ID(`EXTENSION_ID`)는 압축해제 확장을 로드한 폴더 경로에 따라 정해진다. 폴더가 바뀌면 함께 수정한다.
 
 ## 변경 및 검증
 

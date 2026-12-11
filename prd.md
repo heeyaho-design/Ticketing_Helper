@@ -2,6 +2,7 @@
 
 작성일: 2026-12-04 · 버전: 1.0
 `(제안)` 표시는 대화에서 따로 정하지 않아 임의로 채운 내용입니다. 구현 전에 확인해 주세요.
+**[구현 차이]** 표시는 2026-12-11 저장소 코드와 이 문서가 다른 부분입니다. 요구사항을 바꾼 것이 아니라 차이를 표시한 것이며, 전체 목록은 [10장](#10-현재-구현과의-차이-2026-12-11-코드-기준)에 있습니다.
 
 ## 1. 개요
 
@@ -24,8 +25,8 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 
 | 조건 | 구현 |
 |---|---|
-| 외부 API 사용 | KOPIS 공연 정보 API, Hourora 시간 API |
-| `chrome.*` API 활용 | `sidePanel`, `storage`, `alarms`, `notifications`, `offscreen`, `tabs`, `permissions`, `webRequest` |
+| 외부 API 사용 | KOPIS 공연 정보 API, UTCTime.app 시간 API **[구현 차이: KOPIS 직접 호출 없음. 공연 목록은 Apps Script 웹앱을 거쳐 가져옴(4.4)]** |
+| `chrome.*` API 활용 | `sidePanel`, `storage`, `alarms`, `notifications`, `offscreen`, `tabs`, `permissions`, `webRequest` **[구현 차이: `offscreen` 미사용]** |
 | 브라우저 조작 | 선택한 예매 사이트로 현재 탭 이동(`chrome.tabs.update`) |
 
 ## 2. 화면 구성
@@ -42,19 +43,26 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 6. **캘린더**와 선택한 날짜의 일정 목록
 7. **일정 추가** 버튼
 
+**[구현 차이]** 현재 패널은 상단 메뉴로 나뉜 3개 페이지로 되어 있습니다 (`sidepanel.html`).
+- **티켓팅 도우미:** 한국 표준시, 사이트 바로가기, 서버시간
+- **관심 공연:** F11 관심 공연 목록. 이 페이지는 위 목록에 없습니다. (2026-12-11 이전의 "공연 목록" 페이지는 제거했습니다.)
+- **티켓팅 일정:** 일정 입력 폼, 상태 탭, 일정 목록
+
+위 목록의 안내 영역(2), D-day 영역(3), 캘린더(6)는 없습니다.
+
 ## 3. 기능 요구사항
 
 우선순위: P0 필수, P1 있으면 좋음
 
 ### F1. 한국 표준시 (P0)
-- Hourora API `GET https://hourora.app/api/v1/time?tz=Asia/Seoul`을 호출하고 응답의 `unixMs`를 시간 기준점으로 사용합니다.
+- UTCTime.app API `GET https://utctime.app/api/now/Asia/Seoul`을 호출하고 응답의 `unix_ms`를 시간 기준점으로 사용합니다. `datetime`, `timezone`, `utc_offset`은 응답이 한국 표준시간 기준인지 검증하는 데 사용합니다.
 - 요청 시작과 응답 완료 시각을 `performance.now()`로 기록하고 왕복 지연의 절반을 반영해 기준점을 보정합니다.
 - 이후 화면 시간은 `performance.now()`를 이용해 밀리초 단위로 갱신합니다. 화면 갱신마다 API를 호출하지 않습니다.
 - 확장 프로그램 또는 서비스 워커 시작 시 동기화하고, 패널이 열린 동안과 서비스 워커에서 각각 5분 간격으로 재동기화합니다. 패널의 동기화 요청은 서비스 워커와 공유합니다.
 - 항상 `Asia/Seoul` 기준으로 표시합니다.
 - API 요청이 실패하거나 응답이 유효하지 않으면 컴퓨터 시계를 사용하고 "컴퓨터 시간 기준"이라고 표시합니다.
 - 동기화에 성공하면 "표준시간 동기화 완료"라고 표시합니다.
-- 시간 API 호출은 분당 120회 제한을 준수하며, 불필요한 반복 요청을 하지 않습니다.
+- 시간 API 호출은 제공처 제한(4.4)을 준수하며, 불필요한 반복 요청을 하지 않습니다.
 
 ### F2. 예매 사이트 이동과 서버시간 (P0)
 - 현재 활성 탭의 URL을 자동 확인합니다. 모든 HTTP/HTTPS 페이지에서 측정을 시도할 수 있으며, 그 외 주소에는 측정할 수 없다는 안내를 표시합니다. 네 티켓 사이트는 사이트 이름을 표시하고, 그 외에는 호스트명을 표시합니다.
@@ -133,8 +141,8 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 - 사용자는 전날 오전 9시, 당일 오전 9시, 10·5·3·1분 전 알림을 일정별로 선택할 수 있습니다.
 - 알림 선택값은 일정 데이터와 함께 `chrome.storage.local`에 저장합니다.
 - 알림 제목은 공연명입니다. `(제안)`
-- 알람 시각은 Hourora 한국 표준시 기준으로 계산합니다. `performance.now()` 기반 기준점으로 현재 서버 시각을 추정하고, 서버 시각과 시스템 시각의 차이를 `chrome.alarms` 예약 시각에 반영합니다.
-- 알림 실행 직전에 서버 기준 현재 시각과 예정 시각을 비교합니다. Hourora 동기화에 실패하면 시스템 시각으로 대체하지 않고 알림 예약·실행을 보류한 뒤 재시도합니다.
+- 알람 시각은 UTCTime.app 한국 표준시 기준으로 계산합니다. `performance.now()` 기반 기준점으로 현재 서버 시각을 추정하고, 서버 시각과 시스템 시각의 차이를 `chrome.alarms` 예약 시각에 반영합니다.
+- 알림 실행 직전에 서버 기준 현재 시각과 예정 시각을 비교합니다. UTCTime.app 동기화에 실패하면 시스템 시각으로 대체하지 않고 알림 예약·실행을 보류한 뒤 재시도합니다.
 - 이미 지난 시점의 알람은 만들지도, 뒤늦게 울리지도 않습니다. `(제안)`
 
 ### F10. 전날·당일 안내 (P0)
@@ -143,6 +151,18 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 - 9시에 크롬이 꺼져 있었다면 다음 실행 때 알립니다. 날짜나 티켓팅 시각이 지난 안내는 보내지 않습니다. `(제안)`
 - 같은 안내는 한 번만 보냅니다.
 - 티켓팅이 오전 9시 이전이면 당일 알림은 생략하고 전날 알림과 5·3·1분 알람을 사용합니다. `(제안)`
+
+### F11. 관심 공연 양방향 연동 (2026-12-11 추가)
+TICKET PICK 웹사이트(`web_site/`)와 사이드 패널에서 관심 공연을 함께 관리합니다.
+
+- **추가·삭제**: 웹사이트 공연 카드의 ♡ 버튼으로 추가·삭제합니다. 패널 "관심 공연" 페이지에서는 ♥를 눌러 해제하며, 해제한 공연은 저장 응답을 기다리지 않고 목록에서 바로 사라집니다(저장에 실패하면 다시 나타나고 오류를 표시합니다). 패널에는 공연 목록이 없으므로 추가는 웹사이트에서 합니다.
+- **모아보기**: 웹사이트 "관심 공연" 메뉴와 패널 상단 "관심 공연" 메뉴에서 저장된 관심 공연 전체를 봅니다. 관심 공연이 없으면 "관심 공연이 없습니다. TICKET PICK 웹사이트에서 ♡를 눌러 추가해 보세요."를 표시합니다. 공연 목록 페이지와 관계없이 전체를 보여주므로 웹사이트는 페이지 이동 버튼을 숨깁니다. 웹사이트에서는 검색어·장르·기간 필터를 그대로 적용합니다(장르 정보가 없는 공연은 장르를 고르면 제외됩니다).
+- **확장이 없을 때**: 웹사이트는 브라우저 `localStorage`에 저장하고 "확장 프로그램 미연결 · 이 브라우저에만 저장됩니다."를 표시합니다.
+- **연결 시 병합**: 웹사이트가 열릴 때, 탭이 다시 보일 때, 창이 포커스를 받을 때, 웹사이트에서 변경할 때 확장과 병합합니다. 연결 후에는 확장의 `chrome.storage.local`이 기준 데이터입니다.
+- **삭제 유지**: 공연 ID별로 마지막 추가·삭제 시각을 비교해 늦은 쪽을 따릅니다(같으면 삭제). 삭제 기록을 180일 보관하므로 오래된 탭이나 오프라인 사본이 삭제한 항목을 되살리지 않습니다. 180일이 지난 삭제 기록보다 오래된 사본은 되살릴 수 있습니다.
+- **실시간 반영**: 웹사이트가 연결을 열어 두는 동안 확장 쪽 변경을 바로 받습니다. 확장 서비스 워커는 약 30초 동안 할 일이 없으면 멈추므로, 웹사이트는 화면에 보이는 동안 20초마다 연결 유지 메시지(`TICKETPICK_FAVORITES_HEARTBEAT`)를 보냅니다. 탭이 숨겨지면 보내지 않아 서비스 워커가 쉬게 두고, 탭이 다시 보이거나 포커스를 받을 때 다시 맞춥니다. 화면에 보이는 동안 연결이 끊기면 한 번 다시 맞추며, 10초 안에 또 끊기면 반복하지 않습니다.
+- **제한**: 관심 공연은 최대 500개입니다. 초과 추가는 거부하고 안내합니다.
+- **보안**: 허용 주소는 `http://localhost:5501`, `http://127.0.0.1:5501`입니다(배포 도메인은 추후 추가). 다른 주소·포트, 다른 메시지 형식, 잘못된 항목(빈 ID, 길이 초과, HTTP(S)가 아닌 URL, 미래 시각 등)이 하나라도 있으면 요청 전체를 거부합니다.
 
 ## 4. 기술 설계
 
@@ -154,16 +174,25 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 | `service-worker.js` | 알람 예약·알림, 사용자 요청 기반 HTTP 측정, HTTP/HTTPS 응답 헤더 관찰 |
 | `sidepanel.html/js/css` | 화면, 시간 표시, 일정 관리 |
 | `offscreen.html/js` | 알림음 재생 |
-| `time.js` | Hourora 한국 표준시간 동기화 및 시간 기준 계산 |
+| `time.js` | UTCTime.app 한국 표준시간 동기화 및 시간 기준 계산 |
 | `server-time.js` | 티켓 사이트 바로가기, HTTP/HTTPS URL 판별, 페이지 식별 및 호스트 권한 패턴 |
 | `kopis.js` | KOPIS 호출과 XML 해석 |
+| `notification-icon.js`, `notification-icon.png` | 알림 아이콘 |
+| `package-extension.ps1` | 허용 목록 기반 배포 압축 |
+| `favorites.js` | 관심 공연 검증·병합, 동기화 허용 주소·메시지 상수 (F11) |
+| `web_site/favorites-store.js` | 웹사이트 관심 공연 `localStorage` 저장과 확장 동기화 (F11, 배포 압축 제외) |
 
-최소 버전은 Chrome 116 `(제안)`입니다.
+**[구현 차이]** `offscreen.html/js`와 `kopis.js`는 없습니다. 저장소의 `web_site/`는 별도 정적 웹사이트이며, F11 관심 공연 연동 외의 웹사이트 기능은 이 PRD 범위에 들어 있지 않습니다.
+
+최소 버전은 Chrome 116 `(제안)`입니다. (`manifest.json`의 `minimum_chrome_version`도 `116`)
 
 ### 4.2 권한
 - `permissions`: `sidePanel`, `storage`, `alarms`, `notifications`, `offscreen`, `tabs`, `webRequest`
-- `host_permissions`: KOPIS, `https://hourora.app/*`
+  - **[구현 차이]** 현재 manifest: `sidePanel`, `tabs`, `storage`, `alarms`, `notifications`, `webRequest` (`offscreen` 없음)
+- `host_permissions`: KOPIS, `https://utctime.app/*`
+  - **[구현 차이]** 현재 manifest: `https://utctime.app/*`만 있음 (KOPIS 호스트 없음). 확장이 Apps Script 공연 목록을 호출하지 않으므로 Google 호스트 권한은 2026-12-11에 제거했습니다.
 - `optional_host_permissions`: `http://*/*`, `https://*/*`를 선택 권한으로 선언하고, 측정 버튼을 누르면 현재 탭의 정확한 호스트만 요청
+- `externally_connectable.matches`: `http://localhost/*`, `http://127.0.0.1/*` (F11). 새 권한이 아니며, 포트(5501)는 서비스 워커가 `sender.origin`으로 정확히 비교합니다.
 
 ### 4.3 서버시간 추정 방식
 1. 사용자가 측정을 시작하면 현재 탭이 HTTP/HTTPS인지 확인하고 해당 호스트의 선택 권한을 요청합니다.
@@ -173,11 +202,11 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 5. 완료된 결과는 탭 ID와 페이지 식별자에 연결합니다. 측정 중 페이지가 바뀌면 결과를 표시하지 않으며, 화면 시계는 `performance.now()`를 이용해 갱신합니다.
 
 - HTTP `Date`는 밀리초를 제공하지 않으므로 표시되는 밀리초는 추정치입니다.
-- 접근 권한이 없거나 요청 후 유효한 표본이 없으면 실패 상태와 원인을 표시합니다. HTTP/HTTPS가 아닌 주소는 안내하고, Hourora 표준시간을 사이트 서버시간으로 대체하지 않습니다.
+- 접근 권한이 없거나 요청 후 유효한 표본이 없으면 실패 상태와 원인을 표시합니다. HTTP/HTTPS가 아닌 주소는 안내하고, UTCTime.app 표준시간을 사이트 서버시간으로 대체하지 않습니다.
 
 ### 4.4 외부 API
 
-**KOPIS** (인증키 필요, XML 응답)
+**KOPIS** (인증키 필요, XML 응답) **[구현 차이: 아래는 기존 설계이며 현재 코드에 KOPIS 호출 없음]**
 - 목록: `http://www.kopis.or.kr/openApi/restful/pblprfr`
   - 필수: `service`, `stdate`, `eddate`(최대 31일), `cpage`, `rows`(최대 100)
   - 공연명 검색: `shprfnm`
@@ -186,13 +215,50 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 - 개발가이드의 주소는 HTTP입니다. HTTPS 지원 여부를 먼저 확인합니다.
 - 인증키는 저장소에 올리지 않는 설정 파일에 둡니다. `(제안)` 확장프로그램에 포함한 키는 숨길 수 없으므로, 공개 배포하려면 중계 서버가 필요합니다.
 
-**한국 표준시간 (Hourora)**
-- 요청: `GET https://hourora.app/api/v1/time?tz=Asia/Seoul`
-- API 키·회원가입 없이 사용할 수 있으며 JSON 응답과 브라우저 CORS 요청을 지원합니다.
-- 응답의 `unixMs`를 시간 기준점으로 사용합니다. 요청 시작부터 응답 완료까지 걸린 시간의 절반을 더해 네트워크 지연을 보정하고, 이후 `performance.now()`로 표시 시각을 갱신합니다.
-- API 제한은 클라이언트당 분당 120회입니다. 패널 최초 표시와 패널이 열린 동안 5분 간격으로만 요청합니다.
+**한국 표준시간 (UTCTime.app)**
+- 요청: `GET https://utctime.app/api/now/Asia/Seoul`
+- API 키 없이 호출할 수 있으며 JSON 응답과 브라우저 CORS 요청(`Access-Control-Allow-Origin: *`)을 지원합니다. (2026-12-11 실제 호출로 확인)
+- 사용하는 응답 필드:
+  - `unix_ms`: 시간 기준점. 요청 시작부터 응답 완료까지 걸린 시간의 절반을 더해 네트워크 지연을 보정하고, 이후 `performance.now()`로 표시 시각을 갱신합니다.
+  - `timezone`(`Asia/Seoul`), `utc_offset`(`+09:00`), `datetime`(`…+09:00`): 한국 표준시간 응답인지 검증합니다. `datetime`과 `unix_ms`의 차이가 1초 이상이면 유효하지 않은 응답으로 처리합니다.
+  - 응답에는 이 밖에 `utc_datetime` 등 다른 필드도 있지만 사용하지 않습니다.
+- API 제한: 응답 헤더 기준 무료 플랜은 초당 10회(`RateLimit-Policy: 10;w=1`), 하루 5000회(`X-UTCTime-Daily-Limit`)입니다. 패널 최초 표시와 패널이 열린 동안 5분 간격으로만 요청합니다.
 - 제3자 시간 API이며 공식 한국 표준시 제공기관은 아닙니다. API 실패 시 컴퓨터 시간으로 전환하고 그 기준을 표시합니다.
-- 확장 프로그램 페이지에서 직접 요청하기 위해 `https://hourora.app/*` 호스트 권한을 선언합니다.
+- 확장 프로그램 페이지에서 직접 요청하기 위해 `https://utctime.app/*` 호스트 권한을 선언합니다.
+- 현재 구현에서 UTCTime.app 요청은 서비스 워커만 보냅니다. 패널은 `SYNCHRONIZE_KOREAN_TIME` 메시지로 서비스 워커의 동기화 결과를 받습니다.
+
+**공연 목록 (Google Apps Script 웹앱)** — 현재 구현 기준으로 기록한 내용입니다.
+- 데이터 흐름: 웹사이트 → Apps Script 웹앱 → 외부 공연정보 출처. 사이드 패널은 2026-12-11부터 이 API를 호출하지 않습니다.
+- **미확인:** Apps Script 소스가 저장소에 없습니다. 따라서 다음은 확인되지 않았습니다.
+  - 외부 공연정보 출처가 어디인지
+  - 인증키를 보관하는 방식
+  - 캐시 방식과 실행 할당량
+- 요청: `GET {웹앱 URL}?action=list&state={ongoing|upcoming}&page={1부터}`
+  - 웹앱 URL은 `web_site/script.js`의 `PUBLICAI_API_URL`에 있습니다.
+  - 요청 옵션: `cache: no-store`, `Accept: application/json`
+- 응답(JSON): 아래는 웹사이트의 `validatePerformanceListResponse`가 검사하는 필드를 정리한 것입니다.
+  ```json
+  {
+    "success": true,
+    "message": "실패 시 안내 문구(선택)",
+    "state": "ongoing",
+    "page": 1,
+    "pageSize": 20,
+    "count": 20,
+    "hasMore": true,
+    "totalCount": 123,
+    "totalPages": 7,
+    "performances": [
+      { "id": "문자열 또는 숫자", "title": "", "venue": "", "period": "", "poster": "URL 또는 null", "detailUrl": "URL 또는 null", "genre": "선택" }
+    ]
+  }
+  ```
+  - `totalCount`와 `totalPages`는 선택 필드입니다.
+  - `count`와 `performances.length`가 같은지 검사합니다.
+- 실패 처리:
+  - `accounts.google.com`으로 리다이렉트되면 배포 접근 권한 오류로 표시합니다.
+  - HTTP 오류, JSON 해석 실패, 형식 불일치는 각각 실패로 표시합니다.
+- F5가 요구하는 "출처: KOPIS 공연예술통합전산망" 표시는 없습니다.
 
 ### 4.5 데이터 (`chrome.storage.local`)
 
@@ -203,6 +269,7 @@ PC 크롬으로 공연 티켓을 예매하는 사람
       "id": "uuid",
       "title": "공연명",
       "ticketingAt": "2026-12-20T20:00:00+09:00",
+      "ticketingEndDate": "",
       "site": "melon",
       "siteUrl": "",
       "memo": "",
@@ -228,6 +295,7 @@ PC 크롬으로 공연 티켓을 예매하는 사람
       "tabId": 123,
       "pageIdentity": "https://example.com/tickets",
       "lastAttemptAtMs": 1796359190000,
+      "measurementStartedAtMs": 1796359190000,
       "lastMeasurement": {
         "serverTimeMs": 1796359190040,
         "observedAtMs": 1796359190000,
@@ -240,11 +308,54 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 }
 ```
 
+현재 코드 기준 보충:
+- `ticketingEndDate`: `""` 또는 한국 날짜 `YYYY-MM-DD`. 종료 탭 분류에 사용합니다.
+- `notified`: 일정을 저장할 때 기존 값을 유지만 하고, 서비스 워커는 이 값을 갱신하지 않습니다. **[구현 차이]**
+- `venue`, `performanceFrom`, `performanceTo`, `performanceTimes`, `kopisId`: 수정할 때 기존 값을 유지만 하고, 값을 채우는 기능은 없습니다. **[구현 차이]**
+- `serverTimeMeasurements`의 키:
+  - 4개 사이트는 `TICKETING_SITES`의 `id`(`nol`, `yes24`, `ticketlink`, `melon`)
+  - 그 밖의 사이트는 `host:{hostname}`
+- `status`는 `idle`, `measuring`, `success`, `failure` 중 하나입니다. 서비스 워커가 시작할 때 `measuring`으로 남아 있는 기록은 `failure`로 바꿉니다.
+
+관심 공연 (F11, 키 `favoritePerformances`). 웹사이트 `localStorage`의 `ticketpick.favorites.v1`도 같은 형식입니다.
+
+```json
+{
+  "favoritePerformances": {
+    "version": 1,
+    "items": [
+      {
+        "id": "공연 ID",
+        "title": "공연명",
+        "venue": "",
+        "period": "",
+        "poster": null,
+        "detailUrl": null,
+        "genre": "",
+        "addedAt": 1796359190000
+      }
+    ],
+    "removed": [
+      { "id": "공연 ID", "removedAt": 1796359190000 }
+    ]
+  }
+}
+```
+
+- `id`는 공백이 아닌 100자 이하 문자열, `title`·`venue`는 200자, `period`는 100자, `genre`는 50자 이하입니다. `poster`·`detailUrl`은 2048자 이하 HTTP/HTTPS URL 또는 `null`입니다.
+- `addedAt`·`removedAt`은 밀리초 정수이며 현재 시각보다 5분 넘게 미래일 수 없습니다.
+- `items`는 최대 500개, `removed`는 최대 1000개이며 `removed`는 180일이 지나면 정리합니다.
+- 저장은 서비스 워커만 하며, 패널은 `UPDATE_FAVORITE_PERFORMANCE`, 웹사이트는 `TICKETPICK_FAVORITES_SYNC` 메시지로 요청합니다. 웹사이트 변경 알림은 연결 이름 `ticketpick-favorites`의 `TICKETPICK_FAVORITES_CHANGED` 메시지이고, 같은 연결로 웹사이트가 `{ type: "TICKETPICK_FAVORITES_HEARTBEAT", version: 1 }` 연결 유지 메시지를 보냅니다. 다른 형식의 메시지가 오면 서비스 워커가 연결을 끊습니다.
+
 ### 4.6 알람 처리
 - 화면의 타이머가 아니라 `chrome.alarms`로 예약합니다.
 - 서비스 워커는 수시로 종료되므로 상태는 저장소에 둡니다.
-- 설치·크롬 시작·서비스 워커 시작 시 Hourora 시간을 동기화한 뒤 저장된 일정과 알람을 대조해 다시 만듭니다. 시간 동기화는 5분 간격으로 반복하고, 실패하면 재시도합니다.
+- 설치·크롬 시작·서비스 워커 시작 시 UTCTime.app 시간을 동기화한 뒤 저장된 일정과 알람을 대조해 다시 만듭니다. 시간 동기화는 5분 간격으로 반복하고, 실패하면 재시도합니다.
 - 알림음이 두 번 나지 않도록 `notifications`는 `silent: true`로 하고 `offscreen`에서 재생합니다.
+  - **[구현 차이]** 현재 `chrome.notifications.create`에는 `silent` 옵션이 없고, offscreen 알림음도 없습니다.
+- 현재 알람 이름:
+  - 일정 알림: `ticketing-notification:{encodeURIComponent(일정 ID)}:{알림 키}`
+  - 표준시간 재동기화: `ticketing-server-time-sync` (성공하면 5분 뒤, 실패하면 1분 뒤 다시 실행)
 
 ## 5. 비기능 요구사항
 - 화면 갱신은 `requestAnimationFrame`을 사용하고, 패널이 닫히면 표시용 반복 갱신을 중단합니다. 시작된 서버시간 측정은 패널이 닫혀도 서비스 워커에서 완료하거나 실패 처리합니다.
@@ -267,9 +378,9 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 
 ## 7. 완료 기준
 - [ ] 아이콘을 누르면 사이드 패널이 열린다.
-- [ ] Hourora 동기화 성공 시 "표준시간 동기화 완료"가 표시되고, 한국 시간이 밀리초까지 갱신된다.
+- [ ] UTCTime.app 동기화 성공 시 "표준시간 동기화 완료"가 표시되고, 한국 시간이 밀리초까지 갱신된다.
 - [ ] 패널을 열 때 표준시간을 동기화하고 열린 동안 5분마다 재동기화한다.
-- [ ] Hourora 요청 실패 시 컴퓨터 시간으로 전환하고 "컴퓨터 시간 기준"을 표시한다.
+- [ ] UTCTime.app 요청 실패 시 컴퓨터 시간으로 전환하고 "컴퓨터 시간 기준"을 표시한다.
 - [ ] HTTP/HTTPS 페이지를 현재 탭 URL로 판별하고, 측정 시 현재 호스트 권한만 요청한다.
 - [ ] 사이트 응답의 `Date` 헤더와 왕복 지연으로 서버 시간을 추정하고 밀리초가 추정값임을 알린다.
 - [ ] 캐시·잘못된 응답은 제외하며, 측정 실패 시 한국 표준시간을 대신 표시하지 않는다.
@@ -283,6 +394,13 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 - [ ] 패널을 닫아도 5·3·1분 전 알림과 소리가 한 번씩 나온다.
 - [ ] 전날·당일 안내가 중복 없이 나온다.
 - [ ] 일정을 수정·삭제하면 이전 알람이 울리지 않는다.
+- [ ] (F11) 확장이 없을 때 웹사이트 관심 공연이 새로고침 후에도 유지되고 미연결 안내가 표시된다.
+- [ ] (F11) 확장을 설치한 뒤 웹사이트를 열면 웹사이트와 확장의 관심 공연이 병합된다.
+- [ ] (F11) 웹사이트에서 추가·삭제하면 패널에, 패널에서 추가·삭제하면 열린 웹사이트에 반영된다.
+- [ ] (F11) 삭제한 관심 공연이 오래된 탭이나 오프라인 사본 때문에 되살아나지 않는다.
+- [ ] (F11) 허용하지 않은 주소·포트의 웹페이지는 확장 데이터를 읽거나 바꾸지 못한다.
+- [ ] (F11) 서비스 워커가 유휴 종료된 뒤 웹사이트 탭으로 돌아오면 다시 동기화된다.
+- [ ] (F11) 웹사이트를 띄워 둔 채 30초 넘게 지난 뒤 패널에서 해제해도 웹사이트에 바로 반영된다.
 
 ## 8. 개발 순서
 1. 사이드 패널, 표준시
@@ -296,5 +414,29 @@ PC 크롬으로 공연 티켓을 예매하는 사람
 - **NOL 주소:** NOL 티켓은 2026년 9월에 NOL로 통합되었습니다. 브라우저에서 실제 티켓 페이지와 예매 페이지 주소를 확인해 설정합니다.
 - 지원 사이트별 실제 Chrome `webRequest` 측정 가능 여부와 URL 변경 여부
 - KOPIS 인증키 발급과 이용 조건
-- Hourora API의 장기 가용성과 응답 형식 변경 여부 확인
+- UTCTime.app API의 장기 가용성과 응답 형식 변경 여부 확인
 - `(제안)` 표시 항목 검토
+
+## 10. 현재 구현과의 차이 (2026-12-11 코드 기준)
+
+이 장은 차이를 기록만 합니다. 요구사항을 바꿀지 구현을 바꿀지는 정하지 않았습니다. 7장 완료 기준의 체크 상태는 Chrome에서 직접 확인해야 하므로 갱신하지 않았습니다.
+
+| PRD 항목 | 현재 코드 | 근거 | 구분 |
+|---|---|---|---|
+| 2 화면 구성 | 3페이지 구성. 안내 영역, D-day 영역, 캘린더 없음 | `sidepanel.html` | 다름 |
+| F4 과거 시각 저장 금지 `(제안)` | 검사하지 않음 | `sidepanel.js` `getScheduleFormValues` | 미구현 |
+| F4 공연명 클릭 시 상세 | 없음 | `sidepanel.js` `renderScheduleList` | 미구현 |
+| F4 장소·공연 기간·시간 | 입력 항목 없음. 기존 값만 유지 | `sidepanel.js` `saveSchedule` | 미구현 |
+| F5 KOPIS 검색 | 없음. 패널의 공연 목록 페이지도 2026-12-11에 관심 공연 페이지로 바꿔 제거함. 공연 찾기는 웹사이트에서만 가능 | `sidepanel.html` | 미구현 |
+| F5 출처 표시 | 없음 | — | 미구현 |
+| F6 캘린더 | 없음 | — | 미구현 |
+| F7 D-day | 일정 목록 항목별로 구현: D-n, 24시간 이내 카운트다운, `예매 시작!` 10초, `예매 진행 중`, 상태 탭 3개. 가장 가까운 일정을 따로 보여 주는 영역과 "예정된 티켓팅이 없습니다" 문구는 없음 (빈 목록 문구는 "등록된 일정이 없습니다.") | `sidepanel.js` `updateScheduleCountdowns` | 일부 구현 |
+| F8 남은 시간 | 카운트다운이 `HH:mm:ss` 형식이고 표준시 기준임. 밀리초, 서버시간 기준, 사용 중인 기준 표시, "티켓 오픈!" 없음 | `sidepanel.js` `formatCountdown` | 일부 구현 |
+| F9 알람 | 6종 예약, 일정별 선택, 서버 시각 차이 반영, 실행 직전 재확인, 지난 시점 제외: 구현됨. 알림음 없음. 알림 제목은 `⏰ {공연명}` | `service-worker.js` `reconcileScheduleAlarms`, `handleScheduleAlarm` | 일부 구현 |
+| F10 패널 상단 안내 | 없음 | — | 미구현 |
+| F10 크롬이 꺼져 있던 경우 다음 실행 때 알림 `(제안)` | 지난 시점은 예약하지 않으므로 보내지 않음. F9의 "뒤늦게 울리지 않는다"와 F10이 서로 충돌하므로 **판단 필요** | `service-worker.js` `reconcileScheduleAlarms` | 판단 필요 |
+| F10 중복 방지 | 알람·알림 이름(일정 ID + 키)으로 구분. `notified` 필드는 갱신하지 않음 | `service-worker.js` | 다름 |
+| 4.6 `silent: true` + offscreen | 없음 | `service-worker.js` `handleScheduleAlarm` | 미구현 |
+| 6 "알림 테스트" 버튼 `(제안)` | 없음 | — | 미구현 |
+| 범위 밖 | `web_site/` 정적 웹사이트. F11 관심 공연 연동만 PRD에 포함되고, 검색·필터·목록 등 나머지 웹사이트 기능은 PRD에 없음 | `web_site/` | 판단 필요 |
+| F11 배포 주소 | 허용 주소가 로컬 개발 주소(포트 5501)뿐임. 웹사이트 배포 위치는 미확인 | `favorites.js` `FAVORITE_SYNC_ALLOWED_ORIGINS`, `manifest.json` | 미확인 |

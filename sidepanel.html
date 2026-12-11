@@ -25,10 +25,10 @@
         <button
           class="panel__navigation-button"
           type="button"
-          data-panel-page-target="performances"
+          data-panel-page-target="favorites"
           aria-current="false"
         >
-          공연 목록
+          관심 공연
         </button>
         <button
           class="panel__navigation-button"
@@ -73,46 +73,19 @@
       </section>
       <section
         class="panel-page performance-list"
-        data-panel-page="performances"
-        aria-labelledby="performance-list-heading"
+        data-panel-page="favorites"
+        aria-labelledby="favorite-list-heading"
         hidden
       >
-        <h2 id="performance-list-heading">PUBLICAi 공연 목록</h2>
-        <div class="performance-list__tabs" role="group" aria-label="공연 상태">
-          <button
-            class="performance-list__tab"
-            type="button"
-            data-performance-state="ongoing"
-            aria-pressed="true"
-          >
-            공연 중
-          </button>
-          <button
-            class="performance-list__tab"
-            type="button"
-            data-performance-state="upcoming"
-            aria-pressed="false"
-          >
-            공연 예정
-          </button>
-        </div>
+        <h2 id="favorite-list-heading">관심 공연</h2>
         <p
           class="performance-list__status"
-          id="performance-list-status"
+          id="favorite-list-status"
           role="status"
           aria-live="polite"
           hidden
         ></p>
-        <ul class="performance-list__items" id="performance-list-items" aria-label="공연 목록"></ul>
-        <nav class="performance-list__pagination" aria-label="공연 목록 페이지 이동">
-          <button class="performance-list__page-button" id="performance-list-previous" type="button">
-            이전
-          </button>
-          <span class="performance-list__page" id="performance-list-page">1페이지</span>
-          <button class="performance-list__page-button" id="performance-list-next" type="button">
-            다음
-          </button>
-        </nav>
+        <ul class="performance-list__items" id="favorite-list-items" aria-label="관심 공연 목록"></ul>
       </section>
       <section
         class="panel-page schedules"

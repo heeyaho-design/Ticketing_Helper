@@ -1,1 +1,10 @@
 dist/
+
+# 로컬 설정과 비밀값 (API 키 등)
+*.local.json
+.env
+.env.*
+
+# clasp (Apps Script) 인증·프로젝트 파일
+.clasprc.json
+.clasp.json

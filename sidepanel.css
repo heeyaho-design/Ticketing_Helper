@@ -211,46 +211,6 @@ h1 {
   font-size: 16px;
 }
 
-.performance-list__tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.performance-list__tab,
-.performance-list__page-button {
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 1px solid #d8deea;
-  border-radius: 7px;
-  background: #fff;
-  color: #34415b;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.performance-list__tab[aria-pressed="true"] {
-  border-color: #5367d8;
-  background: #5367d8;
-  color: #fff;
-}
-
-.performance-list__tab:focus-visible,
-.performance-list__page-button:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
-}
-
-.performance-list__tab:disabled,
-.performance-list__page-button:disabled {
-  background: #e9edf5;
-  color: #7a8495;
-  cursor: not-allowed;
-}
-
 .performance-list__status {
   margin: 12px 0 0;
   color: #596579;
@@ -273,7 +233,7 @@ h1 {
 .performance-list__item {
   display: grid;
   min-width: 0;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: 72px minmax(0, 1fr) auto;
   gap: 10px;
   padding: 10px;
   border: 1px solid #e1e6ef;
@@ -320,22 +280,33 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.performance-list__pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
+.performance-list__favorite {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #e1e6ef;
+  border-radius: 50%;
+  background: #fff;
+  color: #7a8495;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.performance-list__page-button {
-  min-width: 64px;
+.performance-list__favorite[aria-pressed="true"] {
+  border-color: #f2b8c6;
+  background: #fff1f4;
+  color: #d6336c;
 }
 
-.performance-list__page {
-  color: #596579;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+.performance-list__favorite:focus-visible {
+  outline: 2px solid #5367d8;
+  outline-offset: 2px;
+}
+
+.performance-list__favorite:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 .schedules {

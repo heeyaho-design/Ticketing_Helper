@@ -50,6 +50,9 @@ const pagePreviousButton = document.querySelector("#previous-page");
 const pageNextButton = document.querySelector("#next-page");
 const pageGoButton = document.querySelector("#page-go");
 const pageNavigationMessage = document.querySelector("#page-navigation-message");
+const paginationControls = document.querySelector(".pagination-controls");
+const favoriteSyncStatus = document.querySelector("#favorite-sync-status");
+const favoriteStore = window.TicketPickFavorites;
 const statusTabs = Array.from(document.querySelectorAll(".tab-button"));
 const navigationLinks = Array.from(document.querySelectorAll(".nav-link"));
 
@@ -88,7 +91,6 @@ const paginationByStatus = {
   live: { page: 1, pageItemCount: null, totalPages: null, hasMore: false },
   upcoming: { page: 1, pageItemCount: null, totalPages: null, hasMore: false }
 };
-const favorites = new Set();
 
 function createElement(tagName, className, text) {
   const element = document.createElement(tagName);
@@ -541,7 +543,7 @@ function createPerformanceCard(performance) {
     createElement("span", "", performance.period),
     createElement("span", "", performance.venue)
   );
-  if (activeStatus === "all") {
+  if (activeStatus === "all" && (performance.status === "live" || performance.status === "upcoming")) {
     const statusLabel = performance.status === "live" ? "공연 중" : "공연 예정";
     const statusBadge = createElement(
       "span",
@@ -553,7 +555,7 @@ function createPerformanceCard(performance) {
     text.append(title, metadata);
   }
 
-  const isFavorite = favorites.has(performance.id);
+  const isFavorite = favoriteStore.has(performance.id);
   const favoriteButton = createElement("button", `favorite-button${isFavorite ? " is-favorite" : ""}`, isFavorite ? "♥" : "♡");
   favoriteButton.type = "button";
   favoriteButton.dataset.favoriteId = performance.id;
@@ -573,15 +575,27 @@ function createEmptyState(title, message) {
   return emptyState;
 }
 
+function getFavoritePerformances() {
+  return favoriteStore.getItems().map((favorite, index) => ({
+    ...favorite,
+    ...parsePerformancePeriod(favorite.period),
+    status: null,
+    posterClass: POSTER_CLASSES[index % POSTER_CLASSES.length],
+    artwork: POSTER_ARTWORK[index % POSTER_ARTWORK.length]
+  }));
+}
+
 function getVisiblePerformances() {
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase("ko");
   const selectedGenre = genreFilter.value;
   const selectedStartDate = dateStartInput.value;
   const selectedEndDate = dateEndInput.value;
+  const isFavoritesView = activeView === "favorites";
+  const sourcePerformances = isFavoritesView ? getFavoritePerformances() : performances;
 
-  return performances.filter((performance) => {
-    const matchesStatus = activeStatus === "all" || performance.status === activeStatus;
-    const matchesView = activeView !== "favorites" || favorites.has(performance.id);
+  return sourcePerformances.filter((performance) => {
+    // 관심 공연은 저장 시점의 공연 상태를 알 수 없으므로 상태 탭과 관계없이 모두 보여준다.
+    const matchesStatus = isFavoritesView || activeStatus === "all" || performance.status === activeStatus;
     const searchableText = `${performance.title} ${performance.venue}`.toLocaleLowerCase("ko");
     const matchesQuery = !normalizedQuery || searchableText.includes(normalizedQuery);
     const matchesGenre = selectedGenre === "전체" || performance.genre === selectedGenre;
@@ -592,7 +606,7 @@ function getVisiblePerformances() {
     const matchesDate = !hasDateFilter || (
       hasPeriodDates && overlapsStartDate && overlapsEndDate
     );
-    return matchesStatus && matchesView && matchesQuery && matchesGenre && matchesDate;
+    return matchesStatus && matchesQuery && matchesGenre && matchesDate;
   });
 }
 
@@ -618,16 +632,27 @@ function renderPagination() {
   pageGoButton.disabled = isLoadingPerformances;
 }
 
+function renderFavoriteSyncStatus() {
+  const status = favoriteStore.getStatus();
+  favoriteSyncStatus.textContent = status.message;
+  favoriteSyncStatus.dataset.state = status.connection;
+  favoriteSyncStatus.hidden = !status.message;
+}
+
 function renderPerformances() {
+  const isFavoritesView = activeView === "favorites";
+  const favoriteTotal = favoriteStore.getCount();
   renderPagination();
+  paginationControls.hidden = isFavoritesView;
   allCount.textContent = getPerformanceCountLabel("all");
   liveCount.textContent = getPerformanceCountLabel("live");
   upcomingCount.textContent = getPerformanceCountLabel("upcoming");
-  favoriteCount.textContent = String(favorites.size);
-  favoriteCount.setAttribute("aria-label", `관심 공연 ${favorites.size}개`);
+  favoriteCount.textContent = String(favoriteTotal);
+  favoriteCount.setAttribute("aria-label", `관심 공연 ${favoriteTotal}개`);
   clearSearchButton.hidden = searchInput.value.length === 0;
+  renderFavoriteSyncStatus();
 
-  if (isLoadingPerformances) {
+  if (!isFavoritesView && isLoadingPerformances) {
     performanceList.replaceChildren(
       createEmptyState("공연을 불러오는 중이에요", "잠시만 기다려 주세요.")
     );
@@ -635,7 +660,7 @@ function renderPerformances() {
     return;
   }
 
-  if (performanceLoadError) {
+  if (!isFavoritesView && performanceLoadError) {
     performanceList.replaceChildren(
       createEmptyState("공연을 불러오지 못했어요", performanceLoadError)
     );
@@ -650,7 +675,7 @@ function renderPerformances() {
   performanceList.replaceChildren();
 
   if (visiblePerformances.length === 0) {
-    if (activeView === "favorites" && favorites.size === 0) {
+    if (isFavoritesView && favoriteTotal === 0) {
       performanceList.append(
         createEmptyState("아직 담아둔 공연이 없어요", "마음에 드는 공연의 하트를 눌러 관심 공연에 추가해 보세요.")
       );
@@ -943,14 +968,54 @@ performanceList.addEventListener("click", (event) => {
   }
 
   const performanceId = button.dataset.favoriteId;
-  if (favorites.has(performanceId)) {
-    favorites.delete(performanceId);
-  } else {
-    favorites.add(performanceId);
+  const sourcePerformances = activeView === "favorites" ? favoriteStore.getItems() : performances;
+  const performance = sourcePerformances.find((item) => item.id === performanceId);
+  if (!performance) {
+    console.error("관심 공연으로 변경할 공연 정보를 찾지 못했습니다.", performanceId);
+    return;
   }
 
-  renderPerformances();
+  // 저장소가 변경 후 renderPerformances를 호출한다.
+  favoriteStore.toggle(performance);
 });
 
+// 버튼을 누르는 동안 목록을 다시 그리면 눌렀던 버튼이 교체되어 클릭이 사라진다.
+// 그동안 도착한 관심 공연 변경은 클릭이 끝난 뒤에 반영한다.
+const FAVORITE_RENDER_DEFER_LIMIT_MS = 1000;
+let isPointerDownInPerformanceList = false;
+let deferredFavoriteRenderTimerId = null;
+
+function flushDeferredFavoriteRender() {
+  isPointerDownInPerformanceList = false;
+  if (deferredFavoriteRenderTimerId === null) {
+    return;
+  }
+  window.clearTimeout(deferredFavoriteRenderTimerId);
+  // pointerup 다음에 오는 click이 먼저 처리되도록 다음 작업으로 미룬다.
+  deferredFavoriteRenderTimerId = window.setTimeout(() => {
+    deferredFavoriteRenderTimerId = null;
+    renderPerformances();
+  }, 0);
+}
+
+function handleFavoriteStoreChange() {
+  if (!isPointerDownInPerformanceList) {
+    renderPerformances();
+    return;
+  }
+  if (deferredFavoriteRenderTimerId === null) {
+    // pointerup을 받지 못하는 경우에도 화면이 멈춰 있지 않도록 최대 대기 시간을 둔다.
+    deferredFavoriteRenderTimerId = window.setTimeout(flushDeferredFavoriteRender, FAVORITE_RENDER_DEFER_LIMIT_MS);
+  }
+}
+
+performanceList.addEventListener("pointerdown", () => {
+  isPointerDownInPerformanceList = true;
+});
+window.addEventListener("pointerup", flushDeferredFavoriteRender);
+window.addEventListener("pointercancel", flushDeferredFavoriteRender);
+window.addEventListener("blur", flushDeferredFavoriteRender);
+
+void favoriteStore.init({ onChange: handleFavoriteStoreChange });
 void loadPerformances(activeStatus, paginationByStatus[activeStatus].page);
 ensurePerformanceTotals("upcoming", paginationByStatus.upcoming.page);

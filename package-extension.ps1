@@ -13,6 +13,7 @@ $runtimeFiles = @(
   "sidepanel.css",
   "server-time.js",
   "time.js",
+  "favorites.js",
   "notification-icon.js",
   "notification-icon.png"
 )

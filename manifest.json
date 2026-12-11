@@ -13,11 +13,12 @@
     "webRequest"
   ],
   "host_permissions": [
-    "https://hourora.app/*",
-    "https://script.google.com/*",
-    "https://script.googleusercontent.com/*"
+    "https://utctime.app/*"
   ],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "externally_connectable": {
+    "matches": ["http://localhost/*", "http://127.0.0.1/*"]
+  },
   "background": {
     "service_worker": "service-worker.js",
     "type": "module"

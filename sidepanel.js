@@ -4,15 +4,19 @@ import {
   getPageIdentity,
   getSiteForUrl
 } from "./server-time.js";
+import {
+  createEmptyFavoritesState,
+  FAVORITE_UPDATE_MESSAGE_TYPE,
+  FAVORITES_STORAGE_KEY,
+  normalizeFavoritesState
+} from "./favorites.js";
 
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 const COUNTDOWN_INTERVAL_MS = 1000;
 const COUNTDOWN_DISPLAY_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 const TICKETING_START_NOTICE_DURATION_MS = 10 * 1000;
 const KOREAN_DAY_MS = 24 * 60 * 60 * 1000;
-const PUBLICAI_API_URL =
-  "https://script.google.com/macros/s/AKfycbwwEbhY8ECnL4GaVa4CALNMROGvPEmCwHey1qNzQoXa2bE3EI0pXVxacp-eyGnD6CZeQA/exec";
-const PERFORMANCE_PAGE_SIZE = 20;
+const FAVORITES_PAGE_NAME = "favorites";
 const DEFAULT_NOTIFICATION_SETTINGS = Object.freeze({
   dayBefore: true,
   sameDay9am: true,
@@ -55,12 +59,8 @@ const scheduleCancelButton = document.querySelector("#schedule-cancel");
 const scheduleListElement = document.querySelector("#schedule-list");
 const scheduleListEmptyElement = document.querySelector("#schedule-list-empty");
 const scheduleStatusButtons = document.querySelectorAll("[data-schedule-status]");
-const performanceStateButtons = document.querySelectorAll("[data-performance-state]");
-const performanceListStatus = document.querySelector("#performance-list-status");
-const performanceListItems = document.querySelector("#performance-list-items");
-const performancePreviousButton = document.querySelector("#performance-list-previous");
-const performanceNextButton = document.querySelector("#performance-list-next");
-const performancePageLabel = document.querySelector("#performance-list-page");
+const favoriteListStatus = document.querySelector("#favorite-list-status");
+const favoriteListItems = document.querySelector("#favorite-list-items");
 const panelPageButtons = document.querySelectorAll("[data-panel-page-target]");
 const panelPageElements = document.querySelectorAll("[data-panel-page]");
 const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
@@ -129,11 +129,9 @@ let schedules = [];
 let editingScheduleId = null;
 let isSavingSchedule = false;
 let selectedScheduleStatus = "upcoming";
-let selectedPerformanceState = "ongoing";
-let currentPerformancePage = 1;
-let performanceHasMore = false;
-let isLoadingPerformances = false;
-let performanceRequestId = 0;
+let favoriteState = createEmptyFavoritesState();
+let favoriteIds = new Set();
+const pendingFavoriteIds = new Set();
 const scheduleCountdownElements = new Map();
 const scheduleStatuses = new Map();
 
@@ -154,8 +152,8 @@ function selectPanelPage(pageName) {
       button.dataset.panelPageTarget === pageName ? "page" : "false"
     );
   });
-  if (pageName === "performances") {
-    void loadPerformances("ongoing", 1);
+  if (pageName === FAVORITES_PAGE_NAME) {
+    renderFavoritePerformances();
   }
 }
 
@@ -172,49 +170,6 @@ function getSafePerformanceImageUrl(value) {
   } catch {
     return null;
   }
-}
-
-function validatePerformanceListResponse(response, state, page) {
-  if (!response || typeof response !== "object" || response.success !== true) {
-    throw new Error(
-      typeof response?.message === "string" && response.message
-        ? response.message
-        : "공연 목록을 불러오지 못했습니다."
-    );
-  }
-
-  if (
-    response.state !== state
-    || response.page !== page
-    || response.pageSize !== PERFORMANCE_PAGE_SIZE
-    || !Number.isInteger(response.count)
-    || response.count < 0
-    || typeof response.hasMore !== "boolean"
-    || !Array.isArray(response.performances)
-    || response.performances.length > PERFORMANCE_PAGE_SIZE
-  ) {
-    throw new Error("공연 목록 응답 형식이 올바르지 않습니다.");
-  }
-
-  for (const performance of response.performances) {
-    if (
-      !performance
-      || typeof performance !== "object"
-      || !(
-        (typeof performance.id === "string" && performance.id)
-        || (typeof performance.id === "number" && Number.isFinite(performance.id))
-      )
-      || typeof performance.title !== "string"
-      || typeof performance.venue !== "string"
-      || typeof performance.period !== "string"
-      || (performance.poster !== null && typeof performance.poster !== "string")
-      || (performance.detailUrl !== null && typeof performance.detailUrl !== "string")
-    ) {
-      throw new Error("공연 정보 응답 형식이 올바르지 않습니다.");
-    }
-  }
-
-  return response.performances;
 }
 
 function createPerformanceListItem(performance) {
@@ -264,102 +219,115 @@ function createPerformanceListItem(performance) {
   details.append(period);
 
   item.append(details);
+  item.append(createFavoriteButton(performance));
   return item;
 }
 
-function renderPerformancePagination() {
-  performanceStateButtons.forEach((button) => {
-    const isSelected = button.dataset.performanceState === selectedPerformanceState;
-    button.setAttribute("aria-pressed", String(isSelected));
-    button.disabled = isLoadingPerformances;
+function updateFavoriteButton(button) {
+  const favoriteId = button.dataset.favoriteId;
+  const isFavorite = favoriteIds.has(favoriteId);
+  button.textContent = isFavorite ? "♥" : "♡";
+  button.setAttribute("aria-pressed", String(isFavorite));
+  button.setAttribute(
+    "aria-label",
+    `${button.dataset.favoriteTitle || "공연"} 관심 공연 ${isFavorite ? "해제" : "추가"}`
+  );
+  button.disabled = pendingFavoriteIds.has(favoriteId);
+}
+
+function createFavoriteButton(performance) {
+  const button = document.createElement("button");
+  button.className = "performance-list__favorite";
+  button.type = "button";
+  button.dataset.favoriteId = String(performance.id);
+  button.dataset.favoriteTitle = performance.title || "";
+  button.addEventListener("click", () => {
+    void removeFavoritePerformance(button.dataset.favoriteId);
   });
-  performancePreviousButton.disabled = isLoadingPerformances || currentPerformancePage <= 1;
-  performanceNextButton.disabled = isLoadingPerformances || !performanceHasMore;
-  performancePageLabel.textContent = `${currentPerformancePage}페이지`;
+  updateFavoriteButton(button);
+  return button;
 }
 
-function showPerformanceListStatus(message, state) {
-  performanceListStatus.textContent = message;
-  performanceListStatus.dataset.state = state || "";
-  performanceListStatus.hidden = !message;
+function focusFavoriteButton(favoriteId) {
+  Array.from(favoriteListItems.querySelectorAll("[data-favorite-id]"))
+    .find((button) => button.dataset.favoriteId === favoriteId)
+    ?.focus();
 }
 
-async function loadPerformances(state, page) {
-  const requestId = ++performanceRequestId;
-  selectedPerformanceState = state;
-  currentPerformancePage = page;
-  performanceHasMore = false;
-  isLoadingPerformances = true;
-  performanceListItems.replaceChildren();
-  showPerformanceListStatus("공연 목록을 불러오는 중입니다.", "");
-  renderPerformancePagination();
-
-  try {
-    const url = new URL(PUBLICAI_API_URL);
-    url.searchParams.set("action", "list");
-    url.searchParams.set("state", state);
-    url.searchParams.set("page", String(page));
-
-    const response = await fetch(url.href, {
-      method: "GET",
-      cache: "no-store",
-      headers: { Accept: "application/json" }
-    });
-    if (
-      response.redirected
-      && new URL(response.url).hostname === "accounts.google.com"
-    ) {
-      throw new Error("Apps Script 웹 앱에 접근할 수 없습니다. 배포 접근 권한을 확인해 주세요.");
-    }
-    if (!response.ok) {
-      throw new Error(`공연 목록 요청에 실패했습니다. (HTTP ${response.status})`);
-    }
-
-    let responseData;
-    try {
-      responseData = await response.json();
-    } catch {
-      throw new Error("공연 목록 응답을 JSON으로 읽을 수 없습니다.");
-    }
-
-    const performances = validatePerformanceListResponse(responseData, state, page);
-    performances.forEach((performance) => {
-      console.log(
-        "PUBLICAi 공연 응답 필드 및 장르:",
-        Object.keys(performance),
-        performance.genre
-      );
-    });
-    if (requestId !== performanceRequestId) {
-      return;
-    }
-
-    performanceHasMore = responseData.hasMore;
-    performanceListItems.replaceChildren(
-      ...performances.map(createPerformanceListItem)
-    );
-    showPerformanceListStatus(
-      performances.length === 0 ? "등록된 공연이 없습니다." : "",
-      ""
-    );
-  } catch (error) {
-    if (requestId !== performanceRequestId) {
-      return;
-    }
-
-    showPerformanceListStatus(
-      error instanceof TypeError
-        ? "Apps Script에 연결할 수 없습니다. 네트워크와 웹 앱 배포 설정을 확인해 주세요."
-        : error.message || "공연 목록을 불러오지 못했습니다.",
-      "error"
-    );
-    console.error("PUBLICAi 공연 목록을 불러오지 못했습니다.", error);
-  } finally {
-    if (requestId === performanceRequestId) {
-      isLoadingPerformances = false;
-      renderPerformancePagination();
-    }
+function renderFavoritePerformances() {
+  const focusedFavoriteId = favoriteListItems.contains(document.activeElement)
+    ? document.activeElement.dataset.favoriteId
+    : undefined;
+  // 해제 요청 중인 공연은 서비스 워커 응답을 기다리지 않고 바로 숨긴다. 실패하면 다시 보인다.
+  const visibleFavorites = favoriteState.items
+    .filter((item) => !pendingFavoriteIds.has(item.id));
+  favoriteListItems.replaceChildren(...visibleFavorites.map(createPerformanceListItem));
+  if (focusedFavoriteId !== undefined) {
+    focusFavoriteButton(focusedFavoriteId);
   }
+  showFavoriteListStatus(
+    visibleFavorites.length === 0
+      ? "관심 공연이 없습니다. TICKET PICK 웹사이트에서 ♡를 눌러 추가해 보세요."
+      : "",
+    ""
+  );
+}
+
+function applyFavoriteState(value) {
+  favoriteState = value === undefined
+    ? createEmptyFavoritesState()
+    : normalizeFavoritesState(value, Date.now());
+  favoriteIds = new Set(favoriteState.items.map((item) => item.id));
+  renderFavoritePerformances();
+}
+
+async function loadFavoriteState() {
+  const stored = await chrome.storage.local.get(FAVORITES_STORAGE_KEY);
+  applyFavoriteState(stored[FAVORITES_STORAGE_KEY]);
+}
+
+function getNeighborFavoriteId(favoriteId) {
+  const visibleIds = Array.from(favoriteListItems.querySelectorAll("[data-favorite-id]"))
+    .map((button) => button.dataset.favoriteId);
+  const index = visibleIds.indexOf(favoriteId);
+  return index < 0 ? undefined : visibleIds[index + 1] ?? visibleIds[index - 1];
+}
+
+async function removeFavoritePerformance(favoriteId) {
+  if (pendingFavoriteIds.has(favoriteId) || !favoriteIds.has(favoriteId)) {
+    return;
+  }
+
+  const neighborFavoriteId = getNeighborFavoriteId(favoriteId);
+  pendingFavoriteIds.add(favoriteId);
+  renderFavoritePerformances();
+  if (neighborFavoriteId !== undefined) {
+    focusFavoriteButton(neighborFavoriteId);
+  }
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: FAVORITE_UPDATE_MESSAGE_TYPE,
+      action: "remove",
+      id: favoriteId
+    });
+    if (!response?.ok) {
+      throw new Error(response?.message || "관심 공연을 삭제하지 못했습니다.");
+    }
+
+    pendingFavoriteIds.delete(favoriteId);
+    applyFavoriteState(response.state);
+  } catch (error) {
+    pendingFavoriteIds.delete(favoriteId);
+    renderFavoritePerformances();
+    showFavoriteListStatus(`관심 공연을 삭제하지 못했습니다: ${error.message}`, "error");
+    console.error("관심 공연을 삭제하지 못했습니다.", error);
+  }
+}
+
+function showFavoriteListStatus(message, state) {
+  favoriteListStatus.textContent = message;
+  favoriteListStatus.dataset.state = state || "";
+  favoriteListStatus.hidden = !message;
 }
 
 function formatTime(unixMs) {
@@ -1219,22 +1187,6 @@ scheduleStatusButtons.forEach((button) => {
   button.addEventListener("click", () => selectScheduleStatus(button.dataset.scheduleStatus));
 });
 
-performanceStateButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    void loadPerformances(button.dataset.performanceState, 1);
-  });
-});
-performancePreviousButton.addEventListener("click", () => {
-  if (currentPerformancePage > 1) {
-    void loadPerformances(selectedPerformanceState, currentPerformancePage - 1);
-  }
-});
-performanceNextButton.addEventListener("click", () => {
-  if (performanceHasMore) {
-    void loadPerformances(selectedPerformanceState, currentPerformancePage + 1);
-  }
-});
-
 serverMeasureButton.addEventListener("click", requestServerTimeMeasurement);
 
 chrome.tabs.onActivated.addListener(() => {
@@ -1294,6 +1246,24 @@ document.addEventListener("visibilitychange", () => {
 refreshSelectedTab().catch((error) => {
   serverStatusElement.textContent = "현재 탭 정보를 확인할 수 없습니다.";
   console.error("현재 탭 정보를 확인하지 못했습니다.", error);
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes[FAVORITES_STORAGE_KEY]) {
+    return;
+  }
+
+  try {
+    applyFavoriteState(changes[FAVORITES_STORAGE_KEY].newValue);
+  } catch (error) {
+    showFavoriteListStatus(`관심 공연을 불러오지 못했습니다: ${error.message}`, "error");
+    console.error("저장된 관심 공연 데이터가 올바르지 않습니다.", error);
+  }
+});
+
+loadFavoriteState().catch((error) => {
+  showFavoriteListStatus(`관심 공연을 불러오지 못했습니다: ${error.message}`, "error");
+  console.error("관심 공연을 불러오지 못했습니다.", error);
 });
 
 loadSchedules().catch((error) => {

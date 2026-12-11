@@ -6,6 +6,21 @@ import {
 } from "./server-time.js";
 import { NOTIFICATION_ICON_URL } from "./notification-icon.js";
 import { fetchKoreanTime } from "./time.js";
+import {
+  addFavorite,
+  createEmptyFavoritesState,
+  FAVORITE_CHANGED_MESSAGE_TYPE,
+  FAVORITE_SYNC_PORT_NAME,
+  FAVORITE_UPDATE_MESSAGE_TYPE,
+  FAVORITES_STATE_VERSION,
+  FAVORITES_STORAGE_KEY,
+  isAllowedFavoriteSyncOrigin,
+  isFavoriteHeartbeatMessage,
+  isFavoriteSyncMessage,
+  mergeFavoritesStates,
+  normalizeFavoritesState,
+  removeFavorite
+} from "./favorites.js";
 
 const SERVER_TIME_STORAGE_KEY = "serverTimeMeasurements";
 const SCHEDULES_STORAGE_KEY = "schedules";
@@ -903,3 +918,165 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return true;
 });
+
+// 관심 공연 동기화: 저장은 이 서비스 워커의 대기열에서만 하고, 외부 웹사이트는 허용 주소만 받는다.
+let favoritesWriteQueue = Promise.resolve();
+const favoriteSyncPorts = new Set();
+
+async function readFavoritesState() {
+  const stored = await chrome.storage.local.get(FAVORITES_STORAGE_KEY);
+  const value = stored[FAVORITES_STORAGE_KEY];
+  return value === undefined
+    ? createEmptyFavoritesState()
+    : normalizeFavoritesState(value, Date.now());
+}
+
+function updateFavoritesState(createNextResult) {
+  const operation = favoritesWriteQueue.then(async () => {
+    const currentState = await readFavoritesState();
+    const result = createNextResult(currentState, Date.now());
+    await chrome.storage.local.set({ [FAVORITES_STORAGE_KEY]: result.state });
+    return result;
+  });
+
+  favoritesWriteQueue = operation.catch((error) => {
+    console.error("관심 공연을 저장하지 못했습니다.", error);
+  });
+  return operation;
+}
+
+function isAllowedFavoriteSyncSender(sender) {
+  return isAllowedFavoriteSyncOrigin(sender?.origin);
+}
+
+async function handleFavoriteSyncMessage(message, sender) {
+  if (!isAllowedFavoriteSyncSender(sender)) {
+    console.warn("허용되지 않은 주소의 관심 공연 동기화 요청을 거부했습니다.", sender?.origin);
+    return { ok: false, code: "forbidden-origin" };
+  }
+
+  if (!isFavoriteSyncMessage(message)) {
+    return { ok: false, code: "invalid-message", message: "지원하지 않는 메시지입니다." };
+  }
+
+  let incomingState;
+  try {
+    incomingState = normalizeFavoritesState(message.state, Date.now());
+  } catch (error) {
+    console.warn("관심 공연 동기화 요청의 데이터가 올바르지 않습니다.", error);
+    return { ok: false, code: "invalid-message", message: error.message };
+  }
+
+  const result = await updateFavoritesState((currentState, nowMs) =>
+    mergeFavoritesStates([currentState, incomingState], nowMs)
+  );
+  if (result.droppedItemCount > 0) {
+    console.warn("관심 공연 최대 개수를 넘어 오래된 항목을 제외했습니다.", result.droppedItemCount);
+  }
+
+  return { ok: true, state: result.state, droppedItemCount: result.droppedItemCount };
+}
+
+async function handleFavoriteUpdateMessage(message, sender) {
+  if (sender?.id !== chrome.runtime.id) {
+    return { ok: false, code: "forbidden-sender" };
+  }
+
+  if (message.action === "add") {
+    const result = await updateFavoritesState((currentState, nowMs) => ({
+      state: addFavorite(currentState, message.performance, nowMs),
+      droppedItemCount: 0
+    }));
+    return { ok: true, state: result.state };
+  }
+
+  if (message.action === "remove") {
+    const result = await updateFavoritesState((currentState, nowMs) => ({
+      state: removeFavorite(currentState, message.id, nowMs),
+      droppedItemCount: 0
+    }));
+    return { ok: true, state: result.state };
+  }
+
+  return { ok: false, code: "invalid-message", message: "지원하지 않는 관심 공연 요청입니다." };
+}
+
+function broadcastFavoritesChange(changes, areaName) {
+  if (areaName !== "local" || !changes[FAVORITES_STORAGE_KEY] || favoriteSyncPorts.size === 0) {
+    return;
+  }
+
+  const newValue = changes[FAVORITES_STORAGE_KEY].newValue;
+  let state;
+  try {
+    state = newValue === undefined
+      ? createEmptyFavoritesState()
+      : normalizeFavoritesState(newValue, Date.now());
+  } catch (error) {
+    console.error("저장된 관심 공연 데이터가 올바르지 않아 웹사이트에 전달하지 못했습니다.", error);
+    return;
+  }
+
+  for (const port of favoriteSyncPorts) {
+    try {
+      port.postMessage({
+        type: FAVORITE_CHANGED_MESSAGE_TYPE,
+        version: FAVORITES_STATE_VERSION,
+        state
+      });
+    } catch (error) {
+      favoriteSyncPorts.delete(port);
+      console.warn("끊어진 웹사이트 연결을 정리했습니다.", error);
+    }
+  }
+}
+
+chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+  handleFavoriteSyncMessage(message, sender)
+    .then(sendResponse)
+    .catch((error) => {
+      console.error("관심 공연 동기화 요청을 처리하지 못했습니다.", error);
+      sendResponse({ ok: false, code: "favorites-sync-failed", message: error.message });
+    });
+
+  return true;
+});
+
+chrome.runtime.onConnectExternal.addListener((port) => {
+  if (port.name !== FAVORITE_SYNC_PORT_NAME || !isAllowedFavoriteSyncSender(port.sender)) {
+    console.warn("허용되지 않은 웹사이트 연결을 거부했습니다.", port.sender?.origin);
+    port.disconnect();
+    return;
+  }
+
+  favoriteSyncPorts.add(port);
+  port.onDisconnect.addListener(() => {
+    favoriteSyncPorts.delete(port);
+  });
+  // 웹사이트가 화면에 보이는 동안 보내는 연결 유지 메시지다. 받기만 해도 서비스 워커의 유휴 종료가 미뤄져
+  // 패널 변경을 웹사이트로 바로 보낼 수 있다. 다른 메시지가 오면 연결을 끊는다.
+  port.onMessage.addListener((message) => {
+    if (!isFavoriteHeartbeatMessage(message)) {
+      console.warn("관심 공연 연결에서 지원하지 않는 메시지를 받아 연결을 끊었습니다.", port.sender?.origin);
+      favoriteSyncPorts.delete(port);
+      port.disconnect();
+    }
+  });
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== FAVORITE_UPDATE_MESSAGE_TYPE) {
+    return;
+  }
+
+  handleFavoriteUpdateMessage(message, sender)
+    .then(sendResponse)
+    .catch((error) => {
+      console.error("관심 공연 변경 요청을 처리하지 못했습니다.", error);
+      sendResponse({ ok: false, code: "favorites-update-failed", message: error.message });
+    });
+
+  return true;
+});
+
+chrome.storage.onChanged.addListener(broadcastFavoritesChange);
