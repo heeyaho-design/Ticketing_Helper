@@ -1,272 +1,163 @@
-// 관심 공연 상태 정의·검증·병합. 웹사이트(web_site/favorites-store.js)에 같은 규칙의 사본이 있으므로 함께 수정한다.
+import { getSiteForUrl } from "./server-time.js";
+
 export const FAVORITES_STORAGE_KEY = "favoritePerformances";
-export const FAVORITES_STATE_VERSION = 1;
-export const FAVORITE_SYNC_ALLOWED_ORIGINS = Object.freeze([
-  "http://localhost:5501",
-  "http://127.0.0.1:5501"
-]);
-export const FAVORITE_SYNC_MESSAGE_TYPE = "TICKETPICK_FAVORITES_SYNC";
-export const FAVORITE_CHANGED_MESSAGE_TYPE = "TICKETPICK_FAVORITES_CHANGED";
-export const FAVORITE_SYNC_PORT_NAME = "ticketpick-favorites";
-export const FAVORITE_UPDATE_MESSAGE_TYPE = "UPDATE_FAVORITE_PERFORMANCE";
-export const FAVORITE_HEARTBEAT_MESSAGE_TYPE = "TICKETPICK_FAVORITES_HEARTBEAT";
-export const MAX_FAVORITES = 500;
-export const MAX_REMOVED_FAVORITES = 1000;
-export const REMOVED_FAVORITE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
-const FUTURE_TIMESTAMP_ALLOWANCE_MS = 5 * 60 * 1000;
-const MAX_ID_LENGTH = 100;
-const MAX_TITLE_LENGTH = 200;
-const MAX_VENUE_LENGTH = 200;
-const MAX_PERIOD_LENGTH = 100;
-const MAX_GENRE_LENGTH = 50;
-const MAX_URL_LENGTH = 2048;
-const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
+export const MANUAL_FAVORITE_ID_PREFIX = "manual-";
+export const MANUAL_FAVORITE_SOURCE = "manual";
+const MANUAL_TITLE_MAX_LENGTH = 150;
+const MANUAL_VENUE_MAX_LENGTH = 100;
+const MANUAL_URL_MAX_LENGTH = 2000;
+const POSTER_MAX_DATA_URL_LENGTH = 200000;
+const POSTER_DATA_URL_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function createValidationError(message) {
-  const error = new Error(message);
-  error.name = "FavoritesValidationError";
-  return error;
+let pendingWrite = Promise.resolve();
+
+function isValidBookingLink(link) {
+  return Boolean(link)
+    && typeof link.name === "string"
+    && typeof link.url === "string"
+    && /^https?:\/\//.test(link.url);
 }
 
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function normalizeFavoriteId(value) {
-  const id = typeof value === "number" && Number.isFinite(value) ? String(value) : value;
-  if (
-    typeof id !== "string"
-    || !id.trim()
-    || id.length > MAX_ID_LENGTH
-    || CONTROL_CHARACTER_PATTERN.test(id)
-  ) {
-    throw createValidationError("관심 공연 ID가 올바르지 않습니다.");
+export function validateFavoriteList(value) {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("저장된 관심공연 데이터가 올바르지 않습니다.");
   }
 
-  return id;
+  return value.filter((favorite) => (
+    favorite
+    && typeof favorite.id === "string"
+    && favorite.id
+    && typeof favorite.title === "string"
+    && Array.isArray(favorite.bookingLinks)
+    && favorite.bookingLinks.every(isValidBookingLink)
+  ));
 }
 
-function normalizeText(value, maxLength, fieldName) {
-  if (value === undefined || value === null) {
+export async function getFavorites() {
+  const stored = await chrome.storage.local.get(FAVORITES_STORAGE_KEY);
+  return validateFavoriteList(stored[FAVORITES_STORAGE_KEY]);
+}
+
+// 홈페이지와 사이드 패널의 요청이 겹쳐도 서로의 변경을 덮어쓰지 않도록 쓰기를 순서대로 처리한다.
+function updateFavorites(updater) {
+  const write = pendingWrite.then(async () => {
+    const nextFavorites = updater(await getFavorites());
+    await chrome.storage.local.set({ [FAVORITES_STORAGE_KEY]: nextFavorites });
+    return nextFavorites;
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
+}
+
+export function createFavoriteFromDetail(detail) {
+  return {
+    id: detail.id,
+    title: detail.title,
+    genre: detail.genre,
+    venue: detail.venue,
+    period: detail.period,
+    poster: detail.poster,
+    bookingLinks: detail.bookingLinks,
+    addedAt: new Date().toISOString()
+  };
+}
+
+function isValidIsoDate(value) {
+  const match = ISO_DATE_PATTERN.exec(value);
+  if (!match) {
+    return false;
+  }
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toISOString().slice(0, 10) === value;
+}
+
+function getHttpUrl(value) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > MANUAL_URL_MAX_LENGTH) {
+    return null;
+  }
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function getManualPoster(value) {
+  if (!value) {
+    return null;
+  }
+  if (typeof value === "string" && value.startsWith("data:")) {
+    if (value.length > POSTER_MAX_DATA_URL_LENGTH || !POSTER_DATA_URL_PATTERN.test(value)) {
+      throw new Error("포스터 이미지가 너무 크거나 형식이 올바르지 않습니다.");
+    }
+    return value;
+  }
+  const url = getHttpUrl(value);
+  if (!url) {
+    throw new Error("포스터 이미지 주소가 올바르지 않습니다.");
+  }
+  return url;
+}
+
+// 기간은 KOPIS와 같은 "2026.12.01 ~ 2027.01.31" 형식으로 저장해 공연 종료 판단을 함께 쓴다.
+function formatManualPeriod(startDate, endDate) {
+  const toDots = (isoDate) => isoDate.replaceAll("-", ".");
+  if (!startDate && !endDate) {
     return "";
   }
-
-  if (typeof value !== "string" || value.length > maxLength) {
-    throw createValidationError(`관심 공연의 ${fieldName} 값이 올바르지 않습니다.`);
-  }
-
-  return value.trim();
+  return `${startDate ? toDots(startDate) : "미정"} ~ ${endDate ? toDots(endDate) : "미정"}`;
 }
 
-function normalizeHttpUrl(value, fieldName) {
-  if (value === undefined || value === null || value === "") {
-    return null;
+// 사이드 패널에서 직접 입력한 공연. KOPIS 정보가 없으므로 입력값만 검증해 저장한다.
+export function createManualFavorite(input) {
+  const title = typeof input?.title === "string" ? input.title.trim() : "";
+  const venue = typeof input?.venue === "string" ? input.venue.trim() : "";
+  const startDate = typeof input?.startDate === "string" ? input.startDate : "";
+  const endDate = typeof input?.endDate === "string" ? input.endDate : "";
+  const bookingUrlText = typeof input?.bookingUrl === "string" ? input.bookingUrl.trim() : "";
+
+  if (!title) {
+    throw new Error("공연명을 입력해 주세요.");
   }
-
-  if (typeof value !== "string" || value.length > MAX_URL_LENGTH) {
-    throw createValidationError(`관심 공연의 ${fieldName} 주소가 올바르지 않습니다.`);
+  if (title.length > MANUAL_TITLE_MAX_LENGTH || venue.length > MANUAL_VENUE_MAX_LENGTH) {
+    throw new Error(`공연명은 ${MANUAL_TITLE_MAX_LENGTH}자, 장소는 ${MANUAL_VENUE_MAX_LENGTH}자 이하로 입력해 주세요.`);
   }
-
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw createValidationError(`관심 공연의 ${fieldName} 주소가 올바르지 않습니다.`);
+  if ((startDate && !isValidIsoDate(startDate)) || (endDate && !isValidIsoDate(endDate))) {
+    throw new Error("공연 기간 날짜가 올바르지 않습니다.");
   }
-
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw createValidationError(`관심 공연의 ${fieldName} 주소는 HTTP 또는 HTTPS여야 합니다.`);
+  if (startDate && endDate && startDate > endDate) {
+    throw new Error("공연 종료일은 시작일과 같거나 이후여야 합니다.");
   }
-
-  return url.href;
-}
-
-function toSafeHttpUrl(value) {
-  try {
-    return normalizeHttpUrl(value, "링크");
-  } catch {
-    return null;
-  }
-}
-
-function normalizeTimestamp(value, nowMs) {
-  if (
-    !Number.isSafeInteger(value)
-    || value <= 0
-    || value > nowMs + FUTURE_TIMESTAMP_ALLOWANCE_MS
-  ) {
-    throw createValidationError("관심 공연 변경 시각이 올바르지 않습니다.");
-  }
-
-  return value;
-}
-
-function normalizeFavoriteItem(value, nowMs) {
-  if (!isPlainObject(value)) {
-    throw createValidationError("관심 공연 항목 형식이 올바르지 않습니다.");
+  const bookingUrl = bookingUrlText ? getHttpUrl(bookingUrlText) : null;
+  if (bookingUrlText && !bookingUrl) {
+    throw new Error("예매처 주소는 http:// 또는 https://로 시작하는 주소여야 합니다.");
   }
 
   return {
-    id: normalizeFavoriteId(value.id),
-    title: normalizeText(value.title, MAX_TITLE_LENGTH, "공연명"),
-    venue: normalizeText(value.venue, MAX_VENUE_LENGTH, "장소"),
-    period: normalizeText(value.period, MAX_PERIOD_LENGTH, "기간"),
-    poster: normalizeHttpUrl(value.poster, "포스터"),
-    detailUrl: normalizeHttpUrl(value.detailUrl, "상세"),
-    genre: normalizeText(value.genre, MAX_GENRE_LENGTH, "장르") || null,
-    addedAt: normalizeTimestamp(value.addedAt, nowMs)
+    id: `${MANUAL_FAVORITE_ID_PREFIX}${crypto.randomUUID()}`,
+    source: MANUAL_FAVORITE_SOURCE,
+    title,
+    genre: null,
+    venue,
+    period: formatManualPeriod(startDate, endDate),
+    poster: getManualPoster(input?.poster),
+    bookingLinks: bookingUrl ? [{ name: getSiteForUrl(bookingUrl)?.name || "예매처", url: bookingUrl }] : [],
+    addedAt: new Date().toISOString()
   };
 }
 
-function normalizeRemovedEntry(value, nowMs) {
-  if (!isPlainObject(value)) {
-    throw createValidationError("관심 공연 삭제 기록 형식이 올바르지 않습니다.");
-  }
-
-  return {
-    id: normalizeFavoriteId(value.id),
-    removedAt: normalizeTimestamp(value.removedAt, nowMs)
-  };
+export function addFavorite(favorite) {
+  return updateFavorites((favorites) => [
+    ...favorites.filter((item) => item.id !== favorite.id),
+    favorite
+  ]);
 }
 
-export function createEmptyFavoritesState() {
-  return { version: FAVORITES_STATE_VERSION, items: [], removed: [] };
-}
-
-export function isAllowedFavoriteSyncOrigin(origin) {
-  return typeof origin === "string" && FAVORITE_SYNC_ALLOWED_ORIGINS.includes(origin);
-}
-
-export function isFavoriteSyncMessage(message) {
-  return isPlainObject(message)
-    && message.type === FAVORITE_SYNC_MESSAGE_TYPE
-    && message.version === FAVORITES_STATE_VERSION;
-}
-
-export function isFavoriteHeartbeatMessage(message) {
-  return isPlainObject(message)
-    && Object.keys(message).length === 2
-    && message.type === FAVORITE_HEARTBEAT_MESSAGE_TYPE
-    && message.version === FAVORITES_STATE_VERSION;
-}
-
-// 같은 공연 ID는 마지막 추가 시각과 마지막 삭제 시각을 비교해 늦은 쪽을 따른다. 같으면 삭제가 이긴다.
-export function mergeFavoritesStates(states, nowMs) {
-  const latestItems = new Map();
-  const latestRemovals = new Map();
-
-  for (const state of states) {
-    for (const item of state.items) {
-      const current = latestItems.get(item.id);
-      if (!current || item.addedAt > current.addedAt) {
-        latestItems.set(item.id, item);
-      }
-    }
-
-    for (const entry of state.removed) {
-      const current = latestRemovals.get(entry.id);
-      if (current === undefined || entry.removedAt > current) {
-        latestRemovals.set(entry.id, entry.removedAt);
-      }
-    }
-  }
-
-  const items = [];
-  for (const [id, item] of latestItems) {
-    const removedAt = latestRemovals.get(id);
-    if (removedAt === undefined || item.addedAt > removedAt) {
-      items.push({ ...item });
-    }
-  }
-
-  const removed = [];
-  for (const [id, removedAt] of latestRemovals) {
-    const item = latestItems.get(id);
-    const isOverriddenByLaterAdd = item && item.addedAt > removedAt;
-    const isExpired = nowMs - removedAt > REMOVED_FAVORITE_RETENTION_MS;
-    if (!isOverriddenByLaterAdd && !isExpired) {
-      removed.push({ id, removedAt });
-    }
-  }
-
-  const byNewest = (timeKey) => (first, second) =>
-    second[timeKey] - first[timeKey] || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0);
-  items.sort(byNewest("addedAt"));
-  removed.sort(byNewest("removedAt"));
-
-  return {
-    state: {
-      version: FAVORITES_STATE_VERSION,
-      items: items.slice(0, MAX_FAVORITES),
-      removed: removed.slice(0, MAX_REMOVED_FAVORITES)
-    },
-    droppedItemCount: Math.max(0, items.length - MAX_FAVORITES)
-  };
-}
-
-export function normalizeFavoritesState(value, nowMs) {
-  if (!isPlainObject(value) || value.version !== FAVORITES_STATE_VERSION) {
-    throw createValidationError("관심 공연 데이터 버전이 올바르지 않습니다.");
-  }
-
-  if (!Array.isArray(value.items) || value.items.length > MAX_FAVORITES) {
-    throw createValidationError(`관심 공연 목록은 최대 ${MAX_FAVORITES}개까지 저장할 수 있습니다.`);
-  }
-
-  if (!Array.isArray(value.removed) || value.removed.length > MAX_REMOVED_FAVORITES) {
-    throw createValidationError("관심 공연 삭제 기록 형식이 올바르지 않습니다.");
-  }
-
-  return mergeFavoritesStates([{
-    items: value.items.map((item) => normalizeFavoriteItem(item, nowMs)),
-    removed: value.removed.map((entry) => normalizeRemovedEntry(entry, nowMs))
-  }], nowMs).state;
-}
-
-// 공연 목록 API 응답에서 저장할 필드만 고른다. 긴 값은 자르고, 안전하지 않은 주소는 비운다.
-export function createFavoriteFromPerformance(performance) {
-  if (!isPlainObject(performance)) {
-    throw createValidationError("관심 공연으로 저장할 공연 정보가 올바르지 않습니다.");
-  }
-
-  const toText = (value, maxLength) =>
-    typeof value === "string" ? value.trim().slice(0, maxLength) : "";
-
-  return {
-    id: normalizeFavoriteId(performance.id),
-    title: toText(performance.title, MAX_TITLE_LENGTH),
-    venue: toText(performance.venue, MAX_VENUE_LENGTH),
-    period: toText(performance.period, MAX_PERIOD_LENGTH),
-    poster: toSafeHttpUrl(performance.poster),
-    detailUrl: toSafeHttpUrl(performance.detailUrl),
-    genre: toText(performance.genre, MAX_GENRE_LENGTH) || null
-  };
-}
-
-export function addFavorite(state, performance, nowMs) {
-  const favorite = createFavoriteFromPerformance(performance);
-  const isAlreadyFavorite = state.items.some((item) => item.id === favorite.id);
-  if (!isAlreadyFavorite && state.items.length >= MAX_FAVORITES) {
-    throw createValidationError(`관심 공연은 최대 ${MAX_FAVORITES}개까지 저장할 수 있습니다.`);
-  }
-
-  const previousRemoval = state.removed.find((entry) => entry.id === favorite.id);
-  const addedAt = Math.max(nowMs, (previousRemoval?.removedAt ?? 0) + 1);
-
-  return mergeFavoritesStates([{
-    items: [...state.items.filter((item) => item.id !== favorite.id), { ...favorite, addedAt }],
-    removed: state.removed.filter((entry) => entry.id !== favorite.id)
-  }], nowMs).state;
-}
-
-export function removeFavorite(state, favoriteId, nowMs) {
-  const id = normalizeFavoriteId(favoriteId);
-  const existingItem = state.items.find((item) => item.id === id);
-  const previousRemoval = state.removed.find((entry) => entry.id === id);
-  const removedAt = Math.max(nowMs, existingItem?.addedAt ?? 0, previousRemoval?.removedAt ?? 0);
-
-  return mergeFavoritesStates([{
-    items: state.items.filter((item) => item.id !== id),
-    removed: [...state.removed.filter((entry) => entry.id !== id), { id, removedAt }]
-  }], nowMs).state;
+export function removeFavorite(performanceId) {
+  return updateFavorites((favorites) => favorites.filter((item) => item.id !== performanceId));
 }

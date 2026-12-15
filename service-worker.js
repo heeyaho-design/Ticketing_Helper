@@ -6,21 +6,16 @@ import {
 } from "./server-time.js";
 import { NOTIFICATION_ICON_URL } from "./notification-icon.js";
 import { fetchKoreanTime } from "./time.js";
+import { fetchPerformanceDetail, fetchPerformanceList } from "./kopis.js";
 import {
   addFavorite,
-  createEmptyFavoritesState,
-  FAVORITE_CHANGED_MESSAGE_TYPE,
-  FAVORITE_SYNC_PORT_NAME,
-  FAVORITE_UPDATE_MESSAGE_TYPE,
-  FAVORITES_STATE_VERSION,
-  FAVORITES_STORAGE_KEY,
-  isAllowedFavoriteSyncOrigin,
-  isFavoriteHeartbeatMessage,
-  isFavoriteSyncMessage,
-  mergeFavoritesStates,
-  normalizeFavoritesState,
+  createFavoriteFromDetail,
+  createManualFavorite,
+  getFavorites,
   removeFavorite
 } from "./favorites.js";
+import { GENERAL_PHASE_ID, getSchedulePhases } from "./schedule-phases.js";
+import { addWebSchedule, getWebScheduleSummaries, getWebScheduleSummary } from "./web-schedules.js";
 
 const SERVER_TIME_STORAGE_KEY = "serverTimeMeasurements";
 const SCHEDULES_STORAGE_KEY = "schedules";
@@ -29,6 +24,18 @@ const SCHEDULE_ALARM_PREFIX = "ticketing-notification:";
 const SERVER_TIME_SYNC_ALARM_NAME = "ticketing-server-time-sync";
 const SERVER_TIME_SYNC_INTERVAL_MINUTES = 5;
 const SERVER_TIME_SYNC_RETRY_MINUTES = 1;
+const STANDARD_TIME_REFERENCE_KEY = "standardTimeReference";
+const PERFORMANCE_MESSAGE_TYPES = new Set([
+  "KOPIS_LIST",
+  "KOPIS_DETAIL",
+  "FAVORITES_GET",
+  "FAVORITES_ADD",
+  "FAVORITES_ADD_MANUAL",
+  "FAVORITES_REMOVE",
+  "ALARM_GET",
+  "ALARM_LIST",
+  "ALARM_ADD"
+]);
 const KOREAN_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
   year: "numeric",
@@ -59,16 +66,63 @@ const NOTIFICATION_OFFSETS_MS = Object.freeze({
   minutes3: 3 * 60 * 1000,
   minute1: 60 * 1000
 });
+const KOREAN_MONTH_DAY_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  month: "numeric",
+  day: "numeric",
+  weekday: "short"
+});
+
+// 예: 12월 22일(화)
+function formatKoreanMonthDay(unixMs) {
+  const parts = Object.fromEntries(
+    KOREAN_MONTH_DAY_FORMATTER.formatToParts(new Date(unixMs)).map((part) => [part.type, part.value])
+  );
+  return `${parts.month}월 ${parts.day}일(${parts.weekday})`;
+}
+
+// 알림 제목은 Windows 알림 창에서 한 줄에 들어가도록 "⏰ 회차 · 공연명" 순서로 쓰고,
+// 길면 공연명만 "…"으로 줄인다. 실제 픽셀 폭은 알 수 없어 한글·전각 2칸, 나머지 1칸으로 어림잡는다.
+const NOTIFICATION_TITLE_MAX_WIDTH = 38;
+const WIDE_CHARACTER_PATTERN = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/u;
+
+function getDisplayWidth(text) {
+  return Array.from(text).reduce((width, character) => width + (WIDE_CHARACTER_PATTERN.test(character) ? 2 : 1), 0);
+}
+
+function truncateToDisplayWidth(text, maxWidth) {
+  if (getDisplayWidth(text) <= maxWidth) {
+    return text;
+  }
+  let result = "";
+  for (const character of text) {
+    if (getDisplayWidth(result + character) > maxWidth - 1) {
+      break;
+    }
+    result += character;
+  }
+  return `${result.trimEnd()}…`;
+}
+
+function formatNotificationTitle(performanceTitle, phaseLabel) {
+  const prefix = `⏰ ${phaseLabel} · `;
+  const remainingWidth = Math.max(4, NOTIFICATION_TITLE_MAX_WIDTH - getDisplayWidth(prefix));
+  return `${prefix}${truncateToDisplayWidth(performanceTitle, remainingWidth)}`;
+}
+
+// 공연명과 회차는 알림 제목에 있으므로 본문에는 넣지 않는다.
+// 알림 창 폭에서 문장 중간이 끊기지 않도록 문장마다 줄을 바꾼다.
 const NOTIFICATION_MESSAGES = Object.freeze({
-  dayBefore: (schedule) =>
-    `${schedule.title || "공연명 미입력"} 티켓팅이 ${KOREAN_DATE_TIME_FORMATTER.format(new Date(Date.parse(schedule.ticketingAt)))}에 예정되어 있습니다.`,
+  dayBefore: (schedule) => {
+    const ticketingAtMs = Date.parse(schedule.ticketingAt);
+    return `내일 티켓팅이 있어요.\n${formatKoreanMonthDay(ticketingAtMs)} ${KOREAN_TIME_FORMATTER.format(new Date(ticketingAtMs))} 오픈`;
+  },
   sameDay9am: (schedule) =>
-    `${schedule.title || "공연명 미입력"} 티켓팅이 오늘 ${KOREAN_TIME_FORMATTER.format(new Date(Date.parse(schedule.ticketingAt)))}에 예정되어 있습니다.`,
-  minutes10: (schedule) =>
-    `${schedule.title || "공연명 미입력"} 티켓 오픈까지 10분 남았습니다.`,
-  minutes5: () => "오픈까지 5분 남았습니다. 로그인, 팝업차단 확인 해주세요.",
-  minutes3: () => "오픈까지 3분 남았습니다. 손을 풀어주세요!",
-  minute1: () => "오픈까지 1분 남았습니다. 행운을 빌어요!"
+    `오늘 티켓팅이 있어요.\n오늘 ${KOREAN_TIME_FORMATTER.format(new Date(Date.parse(schedule.ticketingAt)))} 오픈`,
+  minutes10: () => "오픈까지 10분 남았습니다.",
+  minutes5: () => "오픈까지 5분 남았습니다.\n로그인, 팝업차단 확인 해주세요.",
+  minutes3: () => "오픈까지 3분 남았습니다.\n손을 풀어주세요!",
+  minute1: () => "오픈까지 1분 남았습니다.\n행운을 빌어요!"
 });
 const EXTENSION_ORIGIN = `chrome-extension://${chrome.runtime.id}`;
 let activeMeasurement = null;
@@ -77,6 +131,7 @@ let storageWriteQueue = Promise.resolve();
 let scheduleAlarmQueue = Promise.resolve();
 let serverTimeReference = null;
 let serverTimeSyncPromise = null;
+const serverTimeReferenceRestorePromise = restoreServerTimeReference();
 
 function enableActionClickToOpenPanel() {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -94,6 +149,33 @@ function getCurrentServerTimeMs() {
     + (performance.now() - serverTimeReference.performanceMs);
 }
 
+// 서비스 워커가 종료되면 performance.now() 기준점이 사라지므로,
+// 마지막 성공 기준을 "표준시간 - 시스템 시각" 차이로 세션 저장소에 보관했다가 복원한다.
+async function restoreServerTimeReference() {
+  try {
+    const stored = await chrome.storage.session.get(STANDARD_TIME_REFERENCE_KEY);
+    const systemOffsetMs = stored[STANDARD_TIME_REFERENCE_KEY]?.systemOffsetMs;
+    if (!serverTimeReference && Number.isFinite(systemOffsetMs)) {
+      serverTimeReference = {
+        unixMs: Date.now() + systemOffsetMs,
+        performanceMs: performance.now()
+      };
+    }
+  } catch (error) {
+    console.error("마지막 표준시간 기준을 복원하지 못했습니다.", error);
+  }
+}
+
+async function saveServerTimeReference() {
+  try {
+    await chrome.storage.session.set({
+      [STANDARD_TIME_REFERENCE_KEY]: { systemOffsetMs: getCurrentServerTimeMs() - Date.now() }
+    });
+  } catch (error) {
+    console.error("표준시간 기준을 저장하지 못했습니다.", error);
+  }
+}
+
 async function scheduleServerTimeSync(delayInMinutes) {
   await chrome.alarms.create(SERVER_TIME_SYNC_ALARM_NAME, { delayInMinutes });
 }
@@ -104,8 +186,10 @@ function synchronizeServerTime() {
   }
 
   const operation = (async () => {
+    await serverTimeReferenceRestorePromise;
     try {
       serverTimeReference = await fetchKoreanTime();
+      await saveServerTimeReference();
       await enqueueScheduleAlarmReconciliation();
       await scheduleServerTimeSync(SERVER_TIME_SYNC_INTERVAL_MINUTES);
       return { ok: true, unixMs: getCurrentServerTimeMs() };
@@ -116,7 +200,8 @@ function synchronizeServerTime() {
       } catch (retryError) {
         console.error("한국 표준시간 동기화를 다시 예약하지 못했습니다.", retryError);
       }
-      return { ok: false, message: error.message };
+      // 이전에 성공한 기준점이 있으면 함께 전달해 패널이 컴퓨터 시간으로 바뀌지 않게 한다.
+      return { ok: false, message: error.message, unixMs: getCurrentServerTimeMs() };
     }
   })();
 
@@ -138,8 +223,13 @@ function getScheduleNotificationSettings(settings) {
   );
 }
 
-function getScheduleAlarmName(scheduleId, notificationKey) {
-  return `${SCHEDULE_ALARM_PREFIX}${encodeURIComponent(scheduleId)}:${notificationKey}`;
+// 일반예매는 기존 알람 이름을 그대로 써서 이전에 예약된 알람과 이어지게 하고,
+// 선예매·추가예매는 회차 ID를 넣어 서로 다른 알람으로 구분한다.
+function getScheduleAlarmName(scheduleId, phaseId, notificationKey) {
+  const encodedScheduleId = encodeURIComponent(scheduleId);
+  return phaseId === GENERAL_PHASE_ID
+    ? `${SCHEDULE_ALARM_PREFIX}${encodedScheduleId}:${notificationKey}`
+    : `${SCHEDULE_ALARM_PREFIX}${encodedScheduleId}:${encodeURIComponent(phaseId)}:${notificationKey}`;
 }
 
 function getScheduleIdFromAlarmName(alarmName) {
@@ -148,7 +238,7 @@ function getScheduleIdFromAlarmName(alarmName) {
   }
 
   const suffix = alarmName.slice(SCHEDULE_ALARM_PREFIX.length);
-  const separatorIndex = suffix.lastIndexOf(":");
+  const separatorIndex = suffix.indexOf(":");
   if (separatorIndex < 0) {
     return null;
   }
@@ -165,7 +255,11 @@ function getScheduleAlarmDefinitions(schedule) {
     return [];
   }
 
-  const ticketingAtMs = Date.parse(schedule.ticketingAt);
+  return getSchedulePhases(schedule).flatMap((phase) => getPhaseAlarmDefinitions(schedule, phase));
+}
+
+function getPhaseAlarmDefinitions(schedule, phase) {
+  const ticketingAtMs = Date.parse(phase.ticketingAt);
   if (!Number.isFinite(ticketingAtMs)) {
     return [];
   }
@@ -177,7 +271,7 @@ function getScheduleAlarmDefinitions(schedule) {
     Number(values.month) - 1,
     Number(values.day)
   );
-  const settings = getScheduleNotificationSettings(schedule.notificationSettings);
+  const settings = getScheduleNotificationSettings(phase.notificationSettings);
   const definitions = [];
 
   if (settings.dayBefore) {
@@ -201,7 +295,8 @@ function getScheduleAlarmDefinitions(schedule) {
   return definitions.map(({ key, when }) => ({
     key,
     when,
-    name: getScheduleAlarmName(schedule.id, key)
+    phase,
+    name: getScheduleAlarmName(schedule.id, phase.id, key)
   }));
 }
 
@@ -319,11 +414,15 @@ async function handleScheduleAlarm(alarm) {
     return;
   }
 
+  const { phase } = definition;
   await chrome.notifications.create(alarm.name, {
     type: "basic",
     iconUrl: NOTIFICATION_ICON_URL,
-    title: `⏰ ${schedule.title || "티켓팅 일정"}`,
-    message: NOTIFICATION_MESSAGES[definition.key](schedule),
+    title: formatNotificationTitle(schedule.title || "티켓팅 일정", phase.label),
+    message: NOTIFICATION_MESSAGES[definition.key]({
+      title: `${schedule.title || "공연명 미입력"} ${phase.label}`,
+      ticketingAt: phase.ticketingAt
+    }),
     priority: 2
   });
 }
@@ -889,7 +988,64 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 chrome.tabs.onRemoved.addListener(handleTabRemoved);
 
+// 화면 표시용 상태 계산에만 쓰므로, 표준시간 기준이 없으면 시스템 시각을 사용한다.
+function getStatusNowMs() {
+  const serverTimeMs = getCurrentServerTimeMs();
+  return Number.isFinite(serverTimeMs) ? serverTimeMs : Date.now();
+}
+
+async function handlePerformanceMessage(message, sender) {
+  switch (message.type) {
+    case "KOPIS_LIST":
+      return fetchPerformanceList(message.state, message.page, message.filters);
+    case "KOPIS_DETAIL":
+      return { success: true, detail: await fetchPerformanceDetail(message.performanceId) };
+    case "FAVORITES_GET":
+      return { success: true, favorites: await getFavorites() };
+    case "FAVORITES_ADD": {
+      const detail = await fetchPerformanceDetail(message.performanceId);
+      const favorites = await addFavorite(createFavoriteFromDetail(detail));
+      return { success: true, favorites };
+    }
+    case "FAVORITES_ADD_MANUAL":
+      // 직접 추가는 사이드 패널(확장 프로그램 페이지)에서만 받는다. 웹페이지의 콘텐츠 스크립트는 탭 정보가 있다.
+      if (sender.tab) {
+        throw new Error("지원하지 않는 요청입니다.");
+      }
+      return { success: true, favorites: await addFavorite(createManualFavorite(message.favorite)) };
+    case "FAVORITES_REMOVE":
+      if (typeof message.performanceId !== "string" || !message.performanceId) {
+        throw new Error("관심공연 ID가 올바르지 않습니다.");
+      }
+      return { success: true, favorites: await removeFavorite(message.performanceId) };
+    case "ALARM_GET":
+      return {
+        success: true,
+        alarm: await getWebScheduleSummary(message.performanceId, getStatusNowMs())
+      };
+    case "ALARM_LIST":
+      return { success: true, alarms: await getWebScheduleSummaries(getStatusNowMs()) };
+    case "ALARM_ADD": {
+      const detail = await fetchPerformanceDetail(message.alarm?.performanceId);
+      return { success: true, ...(await addWebSchedule(message.alarm, detail, getStatusNowMs())) };
+    }
+    default:
+      throw new Error("지원하지 않는 공연 요청입니다.");
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id === chrome.runtime.id && PERFORMANCE_MESSAGE_TYPES.has(message?.type)) {
+    handlePerformanceMessage(message, sender)
+      .then(sendResponse)
+      .catch((error) => {
+        console.error("공연 정보 요청을 처리하지 못했습니다.", message.type, error);
+        sendResponse({ success: false, code: error.code || "failed", message: error.message });
+      });
+
+    return true;
+  }
+
   if (message?.type === "SYNCHRONIZE_KOREAN_TIME") {
     synchronizeServerTime()
       .then(sendResponse)
@@ -918,165 +1074,3 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return true;
 });
-
-// 관심 공연 동기화: 저장은 이 서비스 워커의 대기열에서만 하고, 외부 웹사이트는 허용 주소만 받는다.
-let favoritesWriteQueue = Promise.resolve();
-const favoriteSyncPorts = new Set();
-
-async function readFavoritesState() {
-  const stored = await chrome.storage.local.get(FAVORITES_STORAGE_KEY);
-  const value = stored[FAVORITES_STORAGE_KEY];
-  return value === undefined
-    ? createEmptyFavoritesState()
-    : normalizeFavoritesState(value, Date.now());
-}
-
-function updateFavoritesState(createNextResult) {
-  const operation = favoritesWriteQueue.then(async () => {
-    const currentState = await readFavoritesState();
-    const result = createNextResult(currentState, Date.now());
-    await chrome.storage.local.set({ [FAVORITES_STORAGE_KEY]: result.state });
-    return result;
-  });
-
-  favoritesWriteQueue = operation.catch((error) => {
-    console.error("관심 공연을 저장하지 못했습니다.", error);
-  });
-  return operation;
-}
-
-function isAllowedFavoriteSyncSender(sender) {
-  return isAllowedFavoriteSyncOrigin(sender?.origin);
-}
-
-async function handleFavoriteSyncMessage(message, sender) {
-  if (!isAllowedFavoriteSyncSender(sender)) {
-    console.warn("허용되지 않은 주소의 관심 공연 동기화 요청을 거부했습니다.", sender?.origin);
-    return { ok: false, code: "forbidden-origin" };
-  }
-
-  if (!isFavoriteSyncMessage(message)) {
-    return { ok: false, code: "invalid-message", message: "지원하지 않는 메시지입니다." };
-  }
-
-  let incomingState;
-  try {
-    incomingState = normalizeFavoritesState(message.state, Date.now());
-  } catch (error) {
-    console.warn("관심 공연 동기화 요청의 데이터가 올바르지 않습니다.", error);
-    return { ok: false, code: "invalid-message", message: error.message };
-  }
-
-  const result = await updateFavoritesState((currentState, nowMs) =>
-    mergeFavoritesStates([currentState, incomingState], nowMs)
-  );
-  if (result.droppedItemCount > 0) {
-    console.warn("관심 공연 최대 개수를 넘어 오래된 항목을 제외했습니다.", result.droppedItemCount);
-  }
-
-  return { ok: true, state: result.state, droppedItemCount: result.droppedItemCount };
-}
-
-async function handleFavoriteUpdateMessage(message, sender) {
-  if (sender?.id !== chrome.runtime.id) {
-    return { ok: false, code: "forbidden-sender" };
-  }
-
-  if (message.action === "add") {
-    const result = await updateFavoritesState((currentState, nowMs) => ({
-      state: addFavorite(currentState, message.performance, nowMs),
-      droppedItemCount: 0
-    }));
-    return { ok: true, state: result.state };
-  }
-
-  if (message.action === "remove") {
-    const result = await updateFavoritesState((currentState, nowMs) => ({
-      state: removeFavorite(currentState, message.id, nowMs),
-      droppedItemCount: 0
-    }));
-    return { ok: true, state: result.state };
-  }
-
-  return { ok: false, code: "invalid-message", message: "지원하지 않는 관심 공연 요청입니다." };
-}
-
-function broadcastFavoritesChange(changes, areaName) {
-  if (areaName !== "local" || !changes[FAVORITES_STORAGE_KEY] || favoriteSyncPorts.size === 0) {
-    return;
-  }
-
-  const newValue = changes[FAVORITES_STORAGE_KEY].newValue;
-  let state;
-  try {
-    state = newValue === undefined
-      ? createEmptyFavoritesState()
-      : normalizeFavoritesState(newValue, Date.now());
-  } catch (error) {
-    console.error("저장된 관심 공연 데이터가 올바르지 않아 웹사이트에 전달하지 못했습니다.", error);
-    return;
-  }
-
-  for (const port of favoriteSyncPorts) {
-    try {
-      port.postMessage({
-        type: FAVORITE_CHANGED_MESSAGE_TYPE,
-        version: FAVORITES_STATE_VERSION,
-        state
-      });
-    } catch (error) {
-      favoriteSyncPorts.delete(port);
-      console.warn("끊어진 웹사이트 연결을 정리했습니다.", error);
-    }
-  }
-}
-
-chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  handleFavoriteSyncMessage(message, sender)
-    .then(sendResponse)
-    .catch((error) => {
-      console.error("관심 공연 동기화 요청을 처리하지 못했습니다.", error);
-      sendResponse({ ok: false, code: "favorites-sync-failed", message: error.message });
-    });
-
-  return true;
-});
-
-chrome.runtime.onConnectExternal.addListener((port) => {
-  if (port.name !== FAVORITE_SYNC_PORT_NAME || !isAllowedFavoriteSyncSender(port.sender)) {
-    console.warn("허용되지 않은 웹사이트 연결을 거부했습니다.", port.sender?.origin);
-    port.disconnect();
-    return;
-  }
-
-  favoriteSyncPorts.add(port);
-  port.onDisconnect.addListener(() => {
-    favoriteSyncPorts.delete(port);
-  });
-  // 웹사이트가 화면에 보이는 동안 보내는 연결 유지 메시지다. 받기만 해도 서비스 워커의 유휴 종료가 미뤄져
-  // 패널 변경을 웹사이트로 바로 보낼 수 있다. 다른 메시지가 오면 연결을 끊는다.
-  port.onMessage.addListener((message) => {
-    if (!isFavoriteHeartbeatMessage(message)) {
-      console.warn("관심 공연 연결에서 지원하지 않는 메시지를 받아 연결을 끊었습니다.", port.sender?.origin);
-      favoriteSyncPorts.delete(port);
-      port.disconnect();
-    }
-  });
-});
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== FAVORITE_UPDATE_MESSAGE_TYPE) {
-    return;
-  }
-
-  handleFavoriteUpdateMessage(message, sender)
-    .then(sendResponse)
-    .catch((error) => {
-      console.error("관심 공연 변경 요청을 처리하지 못했습니다.", error);
-      sendResponse({ ok: false, code: "favorites-update-failed", message: error.message });
-    });
-
-  return true;
-});
-
-chrome.storage.onChanged.addListener(broadcastFavoritesChange);

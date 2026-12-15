@@ -1,8 +1,21 @@
 :root {
   color-scheme: light;
-  font-family: "Malgun Gothic", "맑은 고딕", sans-serif;
-  background: #f5f7fb;
-  color: #172033;
+  --ink: #1e1636;
+  --muted: #594f78;
+  --line: #e4dcf2;
+  --paper: #fbf8ff;
+  --track: #efe8fb;
+  --white: #fff;
+  --accent: #c2287a;
+  --accent-text: #a3165e;
+  --error: #b42318;
+  --success: #247044;
+  --holo: linear-gradient(120deg, #ff8ec4, #b596ff 55%, #7fd3ff);
+  --holo-shadow: 0 6px 16px rgba(155, 107, 255, 0.35);
+  --mono: "Consolas", "SF Mono", "Menlo", monospace;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", sans-serif;
+  background: var(--paper);
+  color: var(--ink);
 }
 
 * {
@@ -17,215 +30,317 @@ body {
   min-width: 280px;
   min-height: 100vh;
   margin: 0;
+  background: var(--paper);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #7c4dff;
+  outline-offset: 2px;
 }
 
 .panel {
-  padding: 28px 20px;
+  padding: 20px 18px 28px;
 }
 
+/* 헤더 */
 .panel__header {
-  padding-bottom: 20px;
-  border-bottom: 1px solid #e1e6ef;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.panel__eyebrow {
-  margin: 0 0 8px;
-  color: #5367d8;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+.panel__logo {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  object-fit: contain;
 }
 
 h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.panel__eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+/* 선택 상태: 연보라 트랙 위 흰 칸 */
+.panel__navigation,
+.schedule-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--track);
 }
 
 .panel__navigation {
   position: sticky;
-  top: 0;
+  top: 8px;
   z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 12px;
-  padding: 8px 0 12px;
-  border-bottom: 1px solid #e1e6ef;
-  background: #f5f7fb;
+  margin-top: 16px;
+  box-shadow: 0 0 0 8px var(--paper);
 }
 
-.panel__navigation-button {
+.panel__navigation-button,
+.schedule-tabs__button {
   min-width: 0;
-  min-height: 38px;
-  padding: 7px 4px;
-  border: 1px solid #d8deea;
-  border-radius: 7px;
-  background: #fff;
-  color: #34415b;
+  min-height: 40px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
   font: inherit;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
   line-height: 1.35;
   cursor: pointer;
 }
 
-.panel__navigation-button[aria-current="page"] {
-  border-color: #5367d8;
-  background: #5367d8;
-  color: #fff;
+.panel__navigation-button:hover,
+.schedule-tabs__button:hover {
+  color: var(--ink);
 }
 
-.panel__navigation-button:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
+.panel__navigation-button[aria-current="page"],
+.schedule-tabs__button[aria-pressed="true"] {
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(30, 22, 54, 0.12);
 }
 
 .panel-page {
   min-width: 0;
+  margin-top: 16px;
 }
 
+/* 버튼 공통 */
+.server-time__button,
+.schedule-form__submit,
+.performance-list__action.performance-list__action--booking {
+  border: 0;
+  background: var(--holo);
+  color: var(--ink);
+  box-shadow: var(--holo-shadow);
+  font-weight: 700;
+}
+
+.site-shortcuts__button,
+.schedule-form__cancel,
+.schedule-list__actions button,
+.performance-list__action {
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.site-shortcuts__button:hover,
+.schedule-form__cancel:hover,
+.schedule-list__actions button:hover,
+.performance-list__action:hover {
+  border-color: #c9b8ee;
+}
+
+/* 표준시간 */
 .clock {
-  padding: 22px 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .clock__date {
-  margin: 0 0 8px;
-  color: #596579;
+  margin: 0;
+  padding: 18px 18px 0;
+  color: #cfc6ee;
   font-size: 13px;
 }
 
 .clock__time {
   display: block;
-  color: #172033;
-  font-size: 30px;
+  padding: 6px 18px 16px;
+  color: var(--white);
+  font-family: var(--mono);
+  font-size: 34px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
+}
+
+.clock .panel__status {
+  margin: 0;
+  padding: 10px 18px;
+  border-top: 2px dashed #3a2f5c;
+  color: #cfc6ee;
 }
 
 .panel__status {
   margin: 12px 0 0;
-  color: #596579;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
 }
 
+/* 사이트 바로가기 */
 .site-shortcuts {
-  padding: 0 0 20px;
+  margin-top: 16px;
 }
 
-.site-shortcuts__heading {
-  margin: 0 0 10px;
+.site-shortcuts__heading,
+.server-time h2,
+.performance-list h2,
+.schedules h2 {
+  margin: 0;
   font-size: 14px;
+  font-weight: 700;
 }
 
 .site-shortcuts__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  margin-top: 10px;
 }
 
+/* 티켓 스텁 모양: 왼쪽 대표 색 이니셜 칸 + 절취선 + 이름 */
 .site-shortcuts__button {
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #d8deea;
-  border-radius: 8px;
-  background: #fff;
-  color: #26334d;
+  min-height: 48px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 12px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 
-.site-shortcuts__button:hover {
-  border-color: #5367d8;
-  color: #4357c8;
+.site-shortcuts__initial {
+  width: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  border-right: 2px dashed var(--white);
+  background: var(--site-color, var(--ink));
+  color: var(--white);
+  font-family: "Arial Black", Arial, sans-serif;
+  font-size: 14px;
 }
 
-.site-shortcuts__button:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
+.site-shortcuts__name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
 }
 
+.site-shortcuts__button--nol {
+  --site-color: #1e1636;
+}
+
+.site-shortcuts__button--yes24 {
+  --site-color: #1c64f2;
+}
+
+.site-shortcuts__button--ticketlink {
+  --site-color: #e5322d;
+}
+
+.site-shortcuts__button--melon {
+  --site-color: #00a838;
+}
+
+/* 사이트 서버 시간 */
 .server-time {
-  padding-top: 20px;
-  border-top: 1px solid #e1e6ef;
-}
-
-.server-time h2 {
-  margin: 0;
-  font-size: 16px;
+  position: relative;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
 }
 
 .server-time__site {
-  margin: 14px 0 6px;
-  color: #596579;
-  font-size: 13px;
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .server-time__clock {
   display: block;
-  color: #172033;
-  font-size: 24px;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 28px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
 }
 
 .server-time__note,
 .server-time__last {
   margin: 8px 0 0;
-  color: #7a8495;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
 }
 
 .server-time__button {
   width: 100%;
+  min-height: 46px;
   margin-top: 14px;
   padding: 10px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: #5367d8;
-  color: #fff;
+  border-radius: 12px;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .server-time__button:disabled {
-  background: #c5cbd6;
+  background: var(--track);
+  box-shadow: none;
+  color: #8a80a8;
   cursor: not-allowed;
 }
 
-.performance-list {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid #e1e6ef;
-}
-
-.performance-list h2 {
-  margin: 0;
-  font-size: 16px;
-}
-
+/* 관심 공연 */
 .performance-list__status {
   margin: 12px 0 0;
-  color: #596579;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .performance-list__status[data-state="error"] {
-  color: #b42318;
+  color: var(--error);
+}
+
+.performance-list__source {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .performance-list__items {
   display: grid;
-  gap: 10px;
-  margin: 12px 0 0;
+  gap: 12px;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -233,31 +348,37 @@ h1 {
 .performance-list__item {
   display: grid;
   min-width: 0;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid #e1e6ef;
-  border-radius: 9px;
-  background: #fff;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
 }
 
 .performance-list__poster {
+  align-self: start;
   display: grid;
-  min-height: 96px;
+  min-height: 86px;
   place-items: center;
   overflow: hidden;
-  border-radius: 5px;
-  background: #f0f2f7;
-  color: #7a8495;
+  border-radius: 8px;
+  background: linear-gradient(140deg, #ffd6ea, #e4d9ff 50%, #d6efff);
+  color: var(--muted);
   font-size: 10px;
   text-align: center;
 }
 
+/* 포스터 이미지가 있으면 너비만 맞추고 원본 비율을 유지한다. */
+.performance-list__poster:has(img) {
+  min-height: 0;
+  background: none;
+}
+
 .performance-list__poster img {
   display: block;
-  width: 72px;
-  height: 96px;
-  object-fit: cover;
+  width: 64px;
+  height: auto;
 }
 
 .performance-list__details {
@@ -266,72 +387,130 @@ h1 {
 
 .performance-list__title {
   margin: 0;
-  color: #172033;
-  font-size: 13px;
-  line-height: 1.5;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .performance-list__detail {
-  margin: 5px 0 0;
-  color: #596579;
-  font-size: 11px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.performance-list__favorite {
-  width: 32px;
-  height: 32px;
-  border: 1px solid #e1e6ef;
-  border-radius: 50%;
-  background: #fff;
-  color: #7a8495;
+.performance-list__actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px dashed var(--line);
+}
+
+.performance-list__action {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 12px;
   font: inherit;
-  font-size: 16px;
-  line-height: 1;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.performance-list__favorite[aria-pressed="true"] {
-  border-color: #f2b8c6;
-  background: #fff1f4;
-  color: #d6336c;
+.performance-list__actions {
+  align-items: center;
 }
 
-.performance-list__favorite:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
+.performance-list__toggle {
+  flex: 1 1 auto;
+  gap: 6px;
+}
+
+.performance-list__toggle::after {
+  font-size: 11px;
+  transition: transform 160ms ease;
+  content: "▾";
+}
+
+.performance-list__toggle[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+.performance-list__favorite {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #ffc2de;
+  border-radius: 50%;
+  background: #ffd9ec;
+  cursor: pointer;
+  transition: transform 160ms ease;
+}
+
+.performance-list__favorite svg {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.performance-list__favorite:hover {
+  transform: scale(1.06);
 }
 
 .performance-list__favorite:disabled {
+  opacity: 0.55;
   cursor: wait;
-  opacity: 0.6;
 }
 
-.schedules {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid #e1e6ef;
+.performance-list__booking {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 6px;
 }
 
-.schedules h2 {
+.performance-list__booking .performance-list__detail {
   margin: 0;
-  font-size: 16px;
 }
 
+.performance-list__booking .performance-list__action--booking {
+  width: 100%;
+}
+
+.performance-list__action:disabled {
+  background: var(--track);
+  color: #8a80a8;
+  cursor: not-allowed;
+}
+
+/* 티켓팅 일정 */
 .schedule-form {
   display: grid;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
 }
 
 .schedule-form__field {
   display: grid;
-  gap: 6px;
-  color: #465269;
+  gap: 4px;
+  color: var(--muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .schedule-form input,
@@ -339,13 +518,93 @@ h1 {
 .schedule-form textarea {
   width: 100%;
   min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid #d8deea;
-  border-radius: 7px;
-  background: #fff;
-  color: #172033;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--ink);
   font: inherit;
   font-size: 13px;
+}
+
+.schedule-form input[type="date"],
+.schedule-form input[type="date"] {
+  font-family: var(--mono);
+}
+
+.time-picker {
+  position: relative;
+}
+
+.time-picker__display {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.time-picker__icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.time-picker__panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 6px 16px rgba(30, 22, 54, 0.15);
+}
+
+.time-picker__panel[hidden] {
+  display: none;
+}
+
+.time-picker__column {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.time-picker__option {
+  min-width: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.time-picker__option:hover {
+  background: var(--track);
+}
+
+.time-picker__option[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--white);
 }
 
 .schedule-form textarea {
@@ -355,68 +614,87 @@ h1 {
 .schedule-notifications {
   min-width: 0;
   margin: 0;
-  padding: 10px;
-  border: 1px solid #d8deea;
-  border-radius: 7px;
+  padding: 0;
+  border: 0;
 }
 
 .schedule-notifications legend {
-  padding: 0 4px;
-  color: #465269;
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .schedule-notifications__options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .schedule-notifications__options label {
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #465269;
-  font-size: 11px;
-  font-weight: 400;
+  color: var(--ink);
+  font-size: 12px;
 }
 
 .schedule-notifications__options input {
-  width: auto;
+  width: 16px;
+  min-height: 0;
+  height: 16px;
   margin: 0;
-  accent-color: #5367d8;
-}
-
-.schedule-form input:focus-visible,
-.schedule-form select:focus-visible,
-.schedule-form textarea:focus-visible,
-.schedule-notifications input:focus-visible,
-.schedule-form button:focus-visible,
-.schedule-list__actions button:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
+  accent-color: var(--accent);
 }
 
 .schedule-form__datetime {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.schedule-form__datetime input[type="date"],
+.schedule-form__datetime .time-picker__display {
+  height: 40px;
+}
+
+.schedule-add-toggle {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  border: 1px dashed #c9b8ee;
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schedule-add-toggle:hover {
+  border-color: var(--accent);
+}
+
+.schedules > .schedule-form__status {
+  margin-top: 8px;
 }
 
 .schedule-form__status {
   margin: 0;
-  color: #596579;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .schedule-form__status[data-state="error"] {
-  color: #b42318;
+  color: var(--error);
 }
 
 .schedule-form__status[data-state="success"] {
-  color: #247044;
+  color: var(--success);
 }
 
 .schedule-form__actions {
@@ -424,86 +702,61 @@ h1 {
   gap: 8px;
 }
 
-.schedule-form__actions button,
-.schedule-list__actions button {
-  min-height: 36px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 7px;
+.schedule-form__actions button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .schedule-form__submit {
   flex: 1;
-  background: #5367d8;
-  color: #fff;
 }
 
-.schedule-form__cancel,
-.schedule-list__actions button {
-  background: #e9edf5;
-  color: #34415b;
+.schedule-tabs {
+  margin-top: 16px;
 }
 
 .schedule-list__empty {
   margin: 16px 0 0;
-  color: #7a8495;
+  color: var(--muted);
   font-size: 12px;
   text-align: center;
-}
-
-.schedule-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 16px;
-}
-
-.schedule-tabs__button {
-  min-height: 36px;
-  padding: 7px 4px;
-  border: 1px solid #d8deea;
-  border-radius: 7px;
-  background: #fff;
-  color: #34415b;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.schedule-tabs__button[aria-pressed="true"] {
-  border-color: #5367d8;
-  background: #5367d8;
-  color: #fff;
-}
-
-.schedule-tabs__button:focus-visible {
-  outline: 2px solid #5367d8;
-  outline-offset: 2px;
 }
 
 .schedule-list {
   display: grid;
   gap: 10px;
-  margin: 16px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .schedule-list__item {
-  padding: 12px;
-  border: 1px solid #e1e6ef;
-  border-radius: 9px;
-  background: #fff;
+  position: relative;
+  padding: 12px 12px 12px 20px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+}
+
+.schedule-list__item::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  background: linear-gradient(180deg, #ff8ec4, #b596ff 55%, #7fd3ff);
+  content: "";
 }
 
 .schedule-list__title {
   margin: 0;
-  color: #172033;
+  color: var(--ink);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -513,41 +766,54 @@ h1 {
 .schedule-list__dday,
 .schedule-list__countdown,
 .schedule-list__memo {
-  margin: 6px 0 0;
-  color: #596579;
+  margin: 4px 0 0;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
+.schedule-list__time {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
 .schedule-list__dday {
-  color: #5367d8;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ffd9ec;
+  color: var(--accent-text);
+  font-family: var(--mono);
   font-size: 13px;
   font-weight: 700;
 }
 
 .schedule-list__dday[data-state="invalid"],
 .schedule-list__countdown[data-state="invalid"] {
-  color: #b42318;
+  color: var(--error);
 }
 
 .schedule-list__countdown {
-  color: #34415b;
+  color: var(--accent-text);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .schedule-list__countdown[data-state="started"] {
-  color: #247044;
+  color: var(--success);
   font-weight: 700;
 }
 
 .schedule-list__countdown[data-state="in-progress"] {
-  color: #596579;
+  color: var(--muted);
   font-weight: 700;
 }
 
 .schedule-list__countdown[data-state="ended"] {
-  color: #7a8495;
+  color: #8a80a8;
   font-weight: 700;
 }
 
@@ -562,6 +828,667 @@ h1 {
   margin-top: 10px;
 }
 
+.schedule-list__actions button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .schedule-list__actions .schedule-list__delete {
-  color: #a62929;
+  color: var(--accent-text);
+}
+
+/* 예매 회차(일반예매·선예매·추가예매) 입력 */
+.schedule-phases,
+.schedule-extra,
+.schedule-extra__list {
+  display: grid;
+  gap: 10px;
+}
+
+.schedule-phase {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.schedule-phase__legend {
+  padding: 0 4px;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.schedule-form .schedule-phase-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schedule-form .schedule-phase-toggle input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.schedule-extra__add,
+.schedule-phase__remove {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px dashed #c9b8ee;
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schedule-phase__remove {
+  justify-self: end;
+  border-style: solid;
+  border-color: var(--line);
+}
+
+/* 일정 카드: 공연 전체 상태와 접을 수 있는 다른 예매 일정 */
+.schedule-list__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.schedule-list__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--track);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.schedule-list__badge[data-status="in-progress"] {
+  background: #dff3e6;
+  color: var(--success);
+}
+
+.schedule-list__badge[data-status="upcoming"] {
+  background: #ffd9ec;
+  color: var(--accent-text);
+}
+
+.schedule-list__phase {
+  margin: 8px 0 0;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.schedule-list__phase + .schedule-list__time {
+  margin-top: 2px;
+}
+
+.schedule-list__others {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.schedule-list__others-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schedule-list__others-toggle:hover {
+  color: var(--accent-text);
+}
+
+.schedule-list__phases {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-list__phase-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.schedule-list__phase-name {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.schedule-list__phase-row .schedule-list__time {
+  grid-column: 1;
+  margin: 0;
+}
+
+.schedule-list__phase-row .schedule-list__badge {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+/* 일정 포스터 */
+.schedule-poster {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed #c9b8ee;
+  border-radius: 12px;
+  background: var(--paper);
+  text-align: center;
+  outline: none;
+}
+
+.schedule-poster:focus-visible,
+.schedule-poster:focus {
+  border-color: var(--accent);
+  background: #fff5fa;
+}
+
+.schedule-poster__preview {
+  width: 80px;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(30, 22, 54, 0.15);
+}
+
+.schedule-poster__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.schedule-poster__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.schedule-poster__file,
+.schedule-poster__remove {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schedule-poster__remove {
+  color: var(--accent-text);
+}
+
+.schedule-list__main {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.schedule-list__poster {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 64px;
+  height: 88px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(140deg, #ffd6ea, #e4d9ff 50%, #d6efff);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* 칸을 꽉 채우도록 포스터를 맞추고, 넘치는 부분은 잘라낸다. */
+.schedule-list__poster img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.schedule-list__source {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--track);
+  color: #4b2fb0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* 관심 공연·티켓팅 일정 5개씩 페이지 이동 */
+.list-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.list-pager[hidden] {
+  display: none;
+}
+
+.list-pager__button {
+  min-width: 56px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.list-pager__button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.list-pager__button:disabled {
+  background: var(--track);
+  color: #8a80a8;
+  cursor: not-allowed;
+}
+
+.list-pager__status {
+  min-width: 48px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 공연 기간이 끝난 관심 공연 */
+.performance-list__item.is-ended {
+  background: #f7f5fa;
+}
+
+.performance-list__item.is-ended .performance-list__poster {
+  filter: grayscale(0.8);
+  opacity: 0.7;
+}
+
+.performance-list__ended {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6e2ee;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 관심 공연 직접 추가 */
+.performance-list > .schedule-form__status {
+  margin-top: 8px;
+}
+
+.favorite-form__hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.performance-list__manual {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6e0ff;
+  color: #4b2fb0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.performance-list__no-booking {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 관심 공연 상태 분류: 전체·공연 중·공연 예정·공연 종료 */
+.favorite-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 14px;
+}
+
+/* 표준시간 동기화 상태 줄과 다시 맞추기 버튼 */
+.clock__sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clock__sync-text {
+  min-width: 0;
+  margin: 0;
+}
+
+.clock__sync-dot--ok {
+  color: #8fe3b0;
+}
+
+.clock__sync-dot--fail {
+  color: #ffb4a8;
+}
+
+.clock__sync-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #4a3d78;
+  border-radius: 999px;
+  background: transparent;
+  color: #e6e0ff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clock__sync-button:hover:not(:disabled) {
+  border-color: #c3a6ff;
+}
+
+.clock__sync-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.clock__sync-button.is-retry {
+  border: 0;
+  background: var(--holo);
+  color: var(--ink);
+}
+
+.clock__sync-button.is-syncing .clock__sync-icon {
+  display: inline-block;
+  animation: clock-sync-spin 1s linear infinite;
+}
+
+@keyframes clock-sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock__sync-button.is-syncing .clock__sync-icon {
+    animation: none;
+  }
+}
+
+/* 라이트·다크 모드 전환 버튼 (헤더 오른쪽) */
+.theme-toggle {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: #4b2fb0;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: #c9b8ee;
+}
+
+/* 지금 모드를 보여준다: 라이트는 해, 다크는 달 */
+.theme-toggle__icon--moon,
+:root[data-theme="dark"] .theme-toggle__icon--sun {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle__icon--moon {
+  display: block;
+}
+
+/* 다크 모드: 색 변수를 덮어쓰고, 색이 직접 적힌 곳만 따로 바꾼다. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #f1ecfb;
+  --muted: #b3a9d1;
+  --line: #362d4f;
+  --paper: #15111f;
+  --track: #2a2240;
+  --white: #1f1930;
+  --accent: #d63a8c;
+  --accent-text: #ff8cc6;
+  --error: #ff8a80;
+  --success: #5cc488;
+  --holo-shadow: 0 6px 20px rgba(181, 150, 255, 0.3);
+}
+
+:root[data-theme="dark"] .theme-toggle {
+  color: #ffd36e;
+}
+
+:root[data-theme="dark"] .theme-toggle:hover,
+:root[data-theme="dark"] .site-shortcuts__button:hover,
+:root[data-theme="dark"] .schedule-form__cancel:hover,
+:root[data-theme="dark"] .schedule-list__actions button:hover,
+:root[data-theme="dark"] .performance-list__action:hover {
+  border-color: #5e4f8c;
+}
+
+/* 밝은 홀로그램 바탕 위 글자는 어두운 색 유지 */
+:root[data-theme="dark"] .server-time__button,
+:root[data-theme="dark"] .schedule-form__submit,
+:root[data-theme="dark"] .performance-list__action.performance-list__action--booking,
+:root[data-theme="dark"] .clock__sync-button.is-retry {
+  color: #1e1636;
+}
+
+:root[data-theme="dark"] .server-time__button:disabled {
+  color: #8a80a8;
+}
+
+/* 한국 표준시 시계: 다크에서는 보라 그라데이션 */
+:root[data-theme="dark"] .clock {
+  border: 1px solid #4a3d72;
+  background: linear-gradient(135deg, #2f2163 0%, #3d2468 55%, #52234f 100%);
+  color: #fbf8ff;
+}
+
+:root[data-theme="dark"] .clock__date,
+:root[data-theme="dark"] .clock .panel__status {
+  color: #e6defa;
+}
+
+:root[data-theme="dark"] .clock .panel__status {
+  border-top-color: rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme="dark"] .clock__sync-button {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+/* 진한 바탕 위 흰 글자는 흰색 유지 */
+:root[data-theme="dark"] .clock__time,
+:root[data-theme="dark"] .site-shortcuts__initial,
+:root[data-theme="dark"] .time-picker__option[aria-selected="true"] {
+  color: #fff;
+}
+
+:root[data-theme="dark"] .site-shortcuts__button--nol {
+  --site-color: #3a2f5c;
+}
+
+:root[data-theme="dark"] .performance-list__poster,
+:root[data-theme="dark"] .schedule-list__poster {
+  background: linear-gradient(140deg, #4a2640, #352a5e 50%, #1d3a52);
+}
+
+:root[data-theme="dark"] .performance-list__favorite {
+  border-color: #7a3a62;
+  background: #4a2140;
+}
+
+:root[data-theme="dark"] .schedule-list__dday,
+:root[data-theme="dark"] .schedule-list__badge[data-status="upcoming"] {
+  background: #4a2140;
+}
+
+:root[data-theme="dark"] .schedule-list__badge[data-status="in-progress"] {
+  background: #1c3326;
+}
+
+:root[data-theme="dark"] .schedule-add-toggle,
+:root[data-theme="dark"] .schedule-phase__remove,
+:root[data-theme="dark"] .schedule-poster:not(:focus) {
+  border-color: #5e4f8c;
+}
+
+:root[data-theme="dark"] .schedule-poster:focus {
+  background: #2a1a30;
+}
+
+:root[data-theme="dark"] .schedule-list__source {
+  color: #cfc2ff;
+}
+
+:root[data-theme="dark"] .performance-list__item.is-ended {
+  background: #1a1526;
+}
+
+:root[data-theme="dark"] .performance-list__ended {
+  background: #2a2240;
+}
+
+:root[data-theme="dark"] .performance-list__manual {
+  background: #352a5e;
+  color: #cfc2ff;
+}
+
+:root[data-theme="dark"] .time-picker__panel {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* 30분·정각 알림음: 시계 오른쪽 위 종 버튼과 켜짐 안내 */
+.clock__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 0 0;
+}
+
+.clock__top .clock__date {
+  padding: 0 0 0 18px;
+}
+
+.clock-chime {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #4a3d78;
+  border-radius: 12px;
+  background: transparent;
+  color: #a39bc2;
+  cursor: pointer;
+}
+
+.clock-chime:hover {
+  border-color: #c3a6ff;
+}
+
+.clock-chime[aria-pressed="true"] {
+  border-color: #ff4fa3;
+  background: rgba(255, 79, 163, 0.18);
+  color: #ff8cc6;
+}
+
+.clock-chime__icon--on,
+.clock-chime[aria-pressed="true"] .clock-chime__icon--off {
+  display: none;
+}
+
+.clock-chime[aria-pressed="true"] .clock-chime__icon--on {
+  display: block;
+}
+
+.clock__chime-notice {
+  margin: -8px 0 0;
+  padding: 0 18px 12px;
+  color: #ff8cc6;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.clock__chime-notice[data-state="problem"] {
+  color: #ffb4a8;
+}
+
+:root[data-theme="dark"] .clock-chime {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+:root[data-theme="dark"] .clock-chime[aria-pressed="true"] {
+  border-color: #ff4fa3;
 }
