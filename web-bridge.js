@@ -1,7 +1,15 @@
 "use strict";
 
 // 홈페이지(window.postMessage)와 서비스 워커(chrome.runtime) 사이의 메시지를 중계한다.
+// 확장 프로그램 페이지(chrome-extension://.../web_site/)에서는 index.html이 직접 불러오고,
+// Live Server 개발 주소에서는 콘텐츠 스크립트로 주입된다.
 (() => {
+  // 일반 웹페이지가 이 파일을 직접 불러온 경우에는 확장 API가 없으므로 중계하지 않는다.
+  // (연결 확인에 가짜로 응답하면 콘텐츠 스크립트와 응답이 겹친다.)
+  if (!globalThis.chrome?.runtime?.id) {
+    return;
+  }
+
   const CHANNEL = "ticketing-helper";
   const FAVORITES_STORAGE_KEY = "favoritePerformances";
   const SCHEDULES_STORAGE_KEY = "schedules";

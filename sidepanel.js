@@ -25,6 +25,7 @@ import {
   setClockChimeEnabled
 } from "./clock-chime.js";
 
+const HOMEPAGE_PATH = "web_site/index.html";
 const RESYNC_INTERVAL_MS = 5 * 60 * 1000;
 const COUNTDOWN_INTERVAL_MS = 1000;
 const COUNTDOWN_DISPLAY_THRESHOLD_MS = 24 * 60 * 60 * 1000;
@@ -81,6 +82,8 @@ const serverStatusElement = document.querySelector("#server-time-status");
 const serverLastMeasurementElement = document.querySelector("#server-time-last");
 const serverMeasureButton = document.querySelector("#server-time-measure");
 const siteShortcutButtons = document.querySelectorAll("[data-site-id]");
+const homepageLinkButton = document.querySelector("#homepage-link");
+const homepageLinkError = document.querySelector("#homepage-link-error");
 const scheduleForm = document.querySelector("#schedule-form");
 const scheduleTitleInput = document.querySelector("#schedule-title");
 const scheduleSiteSelect = document.querySelector("#schedule-site");
@@ -2024,6 +2027,17 @@ function navigateToSite(siteId) {
     });
 }
 
+async function openHomepage() {
+  homepageLinkError.hidden = true;
+  try {
+    await chrome.tabs.create({ url: chrome.runtime.getURL(HOMEPAGE_PATH) });
+  } catch (error) {
+    homepageLinkError.textContent = "홈페이지를 열지 못했습니다. 다시 시도해 주세요.";
+    homepageLinkError.hidden = false;
+    console.error("공연 둘러보기 홈페이지를 열지 못했습니다.", error);
+  }
+}
+
 function requestServerTimeMeasurement() {
   if (isRequestingMeasurement) {
     return;
@@ -2121,6 +2135,10 @@ siteShortcutButtons.forEach((button) => {
   button.addEventListener("click", () => {
     navigateToSite(button.dataset.siteId);
   });
+});
+
+homepageLinkButton.addEventListener("click", () => {
+  void openHomepage();
 });
 
 clockChimeToggle.addEventListener("click", () => {

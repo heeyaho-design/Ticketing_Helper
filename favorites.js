@@ -9,6 +9,7 @@ const MANUAL_URL_MAX_LENGTH = 2000;
 const POSTER_MAX_DATA_URL_LENGTH = 200000;
 const POSTER_DATA_URL_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const LEGACY_FAVORITES_STATE_VERSION = 1;
 
 let pendingWrite = Promise.resolve();
 
@@ -19,15 +20,30 @@ function isValidBookingLink(link) {
     && /^https?:\/\//.test(link.url);
 }
 
+// 이전 버전은 { version: 1, items, removed } 형식으로 저장했고 항목에 예매처 목록이 없었다.
+// 그 데이터가 남아 있어도 관심 공연을 잃지 않도록 현재 배열 형식으로 바꿔 읽는다.
+function convertLegacyFavoriteState(value) {
+  if (!value || typeof value !== "object" || value.version !== LEGACY_FAVORITES_STATE_VERSION
+    || !Array.isArray(value.items)) {
+    return null;
+  }
+  return value.items.map((item) => (
+    item && typeof item === "object" && !Array.isArray(item.bookingLinks)
+      ? { ...item, bookingLinks: [] }
+      : item
+  ));
+}
+
 export function validateFavoriteList(value) {
   if (value === undefined) {
     return [];
   }
-  if (!Array.isArray(value)) {
+  const list = Array.isArray(value) ? value : convertLegacyFavoriteState(value);
+  if (!list) {
     throw new Error("저장된 관심공연 데이터가 올바르지 않습니다.");
   }
 
-  return value.filter((favorite) => (
+  return list.filter((favorite) => (
     favorite
     && typeof favorite.id === "string"
     && favorite.id

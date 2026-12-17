@@ -41,10 +41,10 @@
 | `favorites.js` | 관심공연 `chrome.storage.local` 읽기·쓰기(쓰기 순서 보장), 직접 추가 공연 검증 |
 | `web-schedules.js` | 홈페이지 공연 상세 창의 알림 설정 요청 처리. 같은 공연(`kopisId`)은 일정 하나로 묶고 추가만 허용, 공연 정보·포스터는 KOPIS 상세정보로 채움 |
 | `schedule-phases.js` | 일정의 예매 회차(일반예매·선예매·추가예매) 목록, 회차별 상태와 공연 전체 상태 계산. 패널과 서비스 워커가 함께 사용 |
-| `web-bridge.js` | 홈페이지(`web_site/`, Live Server 5501)와 서비스 워커 사이 메시지 중계 콘텐츠 스크립트 |
+| `web-bridge.js` | 홈페이지(`web_site/`)와 서비스 워커 사이 메시지 중계. 확장 프로그램 페이지로 열 때는 `index.html`이 직접 불러오고, Live Server 개발 주소에서는 콘텐츠 스크립트로 주입. 확장 API가 없는 일반 페이지에서는 동작하지 않음 |
 | `notification-icon.js` | 알림 아이콘 경로 |
 | `package-extension.ps1` | 배포 zip 생성. 런타임 파일 허용 목록을 가지므로 새 런타임 파일을 만들면 함께 추가 |
-| `web_site/` | 공연 탐색 홈페이지(TICKET MATE). 공연 데이터와 관심공연은 확장 프로그램을 통해서만 주고받음 |
+| `web_site/` | 공연 탐색 홈페이지(TICKET MATE). 확장 프로그램 페이지(`chrome-extension://…/web_site/index.html`)로 열며, 사이드 패널 헤더의 홈 버튼이 새 탭으로 연다. 공연 데이터와 관심공연은 확장 프로그램을 통해서만 주고받음 |
 | `web_site/index.html`, `style.css` | 홈페이지 마크업·스타일 |
 | `web_site/favorites-view.js` | 관심 공연 화면(가장 가까운 예매 오픈, 2열 티켓, 분류, 20개씩 페이지). `script.js`보다 먼저 로드 |
 | `web_site/script.js` | 공연 목록·검색·필터·날짜 선택·상세 창·관심 공연 추가/해제 |

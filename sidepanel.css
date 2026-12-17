@@ -1296,6 +1296,44 @@ h1 {
   border-color: #c9b8ee;
 }
 
+/* 홈페이지 열기 버튼: 다크 모드 버튼과 같은 모양으로 그 왼쪽에 둔다. */
+.homepage-link {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  color: #4b2fb0;
+  cursor: pointer;
+}
+
+.homepage-link:hover {
+  border-color: #c9b8ee;
+}
+
+.homepage-link + .theme-toggle {
+  margin-left: 0;
+}
+
+.homepage-link__error {
+  margin: 8px 0 0;
+  color: var(--error);
+  font-size: 13px;
+}
+
+:root[data-theme="dark"] .homepage-link {
+  color: #c9b8ff;
+}
+
+:root[data-theme="dark"] .homepage-link:hover {
+  border-color: #5e4f8c;
+}
+
 /* 지금 모드를 보여준다: 라이트는 해, 다크는 달 */
 .theme-toggle__icon--moon,
 :root[data-theme="dark"] .theme-toggle__icon--sun {
